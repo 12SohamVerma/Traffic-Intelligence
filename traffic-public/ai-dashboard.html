@@ -22,12 +22,14 @@
       <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Open Lanes</span><span class="tms-stat-value tms-stat-value--primary" id="openLanes">—</span></div>
       <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Priority Vehicles</span><span class="tms-stat-value tms-stat-value--warning" id="priorityCount">—</span></div>
       <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Avg Congestion</span><span class="tms-stat-value" id="avgCongestion">—</span></div>
-      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Reliability</span><span class="tms-stat-value tms-stat-value--success" id="reliability">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Active Agents</span><span class="tms-stat-value tms-stat-value--success" id="activeAgents">—</span></div>
     </div>
+
+    <section id="multiAgentDashboardRoot" style="margin-bottom:1.25rem;"></section>
 
     <div class="tms-grid tms-grid--2">
       <div class="tms-card"><h3>AI Reasoning</h3><div id="llmReasoning" class="tms-empty-state">No live data available</div><div id="llmProvider" class="tms-mono" style="margin-top:0.5rem;"></div></div>
-      <div class="tms-card"><h3>Multi-Agent Coordination</h3><div id="multiAgentList"><div class="tms-empty-state">No live data available</div></div></div>
+      <div class="tms-card"><h3>Legacy Agent Panel</h3><div id="multiAgentList"><div class="tms-empty-state">No live data available</div></div></div>
       <div class="tms-card"><h3>Live Agent Decisions</h3><div id="aiDecisionsList"><div class="tms-empty-state">No live data available</div></div><div id="agentSummary" class="tms-mono" style="margin-top:0.5rem;"></div></div>
       <div class="tms-card"><h3>Predictive Congestion</h3><div id="predictiveWarnings"><div class="tms-empty-state">No live data available</div></div></div>
       <div class="tms-card"><h3>RL Signal Optimization</h3><div id="rlSignalInfo" class="tms-empty-state">No live data available</div></div>
@@ -48,12 +50,14 @@
   <script src="/public/js/s2-spatial.js"></script>
   <script src="/public/js/spatial-intelligence.js"></script>
   <script src="/public/js/voice-operations.js"></script>
+  <script src="/public/js/multi-agent-dashboard.js"></script>
   <script>
   (function () {
     TMSNav.mountNav('#tmsNavRoot', { activeId: 'ai-dashboard' });
     TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
     TMSObservability.mount('#tmsObsRoot');
     TMSVoiceOps.mount('#voiceOpsRoot');
+    var maUi = TMSMultiAgent.mountSection('#multiAgentDashboardRoot');
 
     function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
 
@@ -63,7 +67,9 @@
       TMSData.renderMetric(document.getElementById('priorityCount'), d.summary && d.summary.priorityCount);
       TMSData.renderMetric(document.getElementById('avgCongestion'),
         d.summary && d.summary.avgCongestion != null ? Math.round(Number(d.summary.avgCongestion) * 100) + '%' : null);
-      TMSData.renderMetric(document.getElementById('reliability'), d.summary && d.summary.reliability);
+      TMSData.renderMetric(document.getElementById('activeAgents'),
+        d.multiAgent && d.multiAgent.activeAgentCount != null ? d.multiAgent.activeAgentCount : null);
+      if (maUi) TMSMultiAgent.renderAll(maUi.containers, d);
 
       var reasoning = d.llm && d.llm.reasoning;
       TMSData.renderMetric(document.getElementById('llmReasoning'), reasoning || null);

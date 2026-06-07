@@ -143,6 +143,14 @@
     var combined = TMSSpatial.getState().combined;
     if (!combined) return { text: EMPTY, empty: true, entities: [], intent: 'ai_recommendations' };
     var recs = [];
+    var coordinated = combined.multiAgent && combined.multiAgent.recommendations;
+    if (coordinated && coordinated.length) {
+      coordinated.forEach(function (r) {
+        var pct = r.confidencePercent != null ? r.confidencePercent : Math.round((r.confidence || 0) * 100);
+        var line = r.recommendation + ' (' + pct + '% — ' + (r.contributorNames || r.contributors || []).join(', ') + ')';
+        recs.push(line);
+      });
+    }
     (combined.panel || []).forEach(function (t) { if (t) recs.push(String(t)); });
     (combined.decisions || []).forEach(function (d) {
       if (d && (d.recommendation || d.decision)) recs.push(String(d.recommendation || d.decision));
@@ -150,7 +158,7 @@
     (combined.congestion || []).forEach(function (s) {
       if (s && s.suggestion) recs.push((s.name || s.id) + ': ' + s.suggestion);
     });
-    recs = recs.filter(Boolean);
+    recs = [...new Set(recs.filter(Boolean))];
     if (!recs.length) return { text: EMPTY, empty: true, entities: [], intent: 'ai_recommendations' };
     var routeEntities = (combined.congestion || []).filter(function (s) { return s.suggestion && s.lat1 != null; })
       .map(function (s) {

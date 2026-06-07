@@ -17,6 +17,8 @@ const PYTHON_AI_BASE = (process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:50
 // Latest YOLO / Flask detection cache (feeds agentic layer; does not replace YOLO)
 const latestYoloByCamera = new Map();
 const predictionCache = new Map();
+const recentAnimalAlerts = [];
+const MAX_ANIMAL_ALERTS = 10;
 
 const app = express();
 const server = http.createServer(app);
@@ -479,12 +481,33 @@ function getLatestVehicleCount() {
   return has ? total : null;
 }
 
+function buildFeedHealth() {
+  const health = {};
+  const now = Date.now();
+  CAMERAS.forEach((cam) => {
+    const y = latestYoloByCamera.get(cam.id);
+    if (y && y.updatedAt) {
+      const age = now - new Date(y.updatedAt).getTime();
+      health[cam.id] = age < 120000 ? 'online' : 'stale';
+    } else {
+      health[cam.id] = latestYoloByCamera.size ? 'unknown' : 'offline';
+    }
+  });
+  return health;
+}
+
 function getAgentInput() {
   const frame = {
     lanes: Object.values(laneStatus),
     priorityVehicles,
     congestion: congestionSegments,
     cameras: CAMERAS,
+    feedHealth: buildFeedHealth(),
+    systemHealth: {
+      nodeApi: true,
+      flaskReachable: aiBridgeAvailable(),
+    },
+    recentAnimalAlerts: recentAnimalAlerts.slice(0, 5),
     summary: {
       openLanes: Object.values(laneStatus).reduce((s, j) => s + j.lanes.filter(l => l.state === 'open').length, 0),
       priorityCount: priorityVehicles.length,
@@ -609,11 +632,18 @@ function getCombinedFrame() {
       vehicleCount: agent.vehicleCount,
     },
     decisions: agent.decisions,
-    panel: agent.panel,
+    panel: multi.panel && multi.panel.length ? multi.panel : agent.panel,
     multiAgent: {
       agents: multi.agents,
       coordination: multi.coordination,
       panel: multi.panel,
+      recommendations: multi.recommendations || [],
+      agentHealth: multi.agentHealth || [],
+      coordinationStatus: multi.coordinationStatus || 'active',
+      traceability: multi.traceability || [],
+      activeAgentCount: multi.activeAgentCount || 0,
+      conflictsResolved: multi.conflictsResolved || 0,
+      timestamp: multi.timestamp,
     },
     llm: {
       reasoning: llmCache.reasoning,
@@ -894,6 +924,8 @@ function simulateAnimalDetection() {
     timestamp: new Date().toISOString(),
     severity: 'high'
   };
+  recentAnimalAlerts.unshift(alert);
+  while (recentAnimalAlerts.length > MAX_ANIMAL_ALERTS) recentAnimalAlerts.pop();
   io.emit('animal_alert', alert);
   console.log('[Animal alert]', alert.message);
 }

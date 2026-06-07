@@ -1,105 +1,352 @@
 /**
- * Multi-Agent Traffic Coordination
- * Cooperative agents: Traffic, Emergency, Prediction, Routing, CCTV Monitoring
+ * Multi-Agent Coordinator (Phase 6A)
+ * All operational recommendations pass through here.
+ * Individual agents propose only — coordinator publishes final decisions.
  */
 
 const { runAgenticDecisions } = require('./traffic_agent');
+const memory = require('./agents/agent_memory');
+const { clampConfidence, priorityWeight } = require('./agents/agent_types');
 
-const AGENT_IDS = ['traffic', 'emergency', 'prediction', 'routing', 'cctv'];
+const trafficControl = require('./agents/traffic_control_agent');
+const emergencyResponse = require('./agents/emergency_response_agent');
+const routing = require('./agents/routing_agent');
+const congestionPrediction = require('./agents/congestion_prediction_agent');
+const cctvMonitoring = require('./agents/cctv_monitoring_agent');
+const infrastructureHealth = require('./agents/infrastructure_health_agent');
+const incidentDetection = require('./agents/incident_detection_agent');
+const policyCompliance = require('./agents/policy_compliance_agent');
 
-function routingAgent(ctx) {
-  const msgs = [];
-  const high = (ctx.congestion || []).filter((s) => (s.level || 0) >= 0.65);
-  high.forEach((seg) => {
-    msgs.push({
-      agent: 'routing',
-      action: 'suggest_alternate_route',
-      target: seg.id,
-      message: `Routing agent: divert flow away from ${seg.name} — ${seg.suggestion || 'use parallel corridor'}`,
-      priority: 'high',
-    });
-  });
-  return msgs;
+const OPERATIONAL_AGENTS = [
+  trafficControl,
+  emergencyResponse,
+  routing,
+  congestionPrediction,
+  cctvMonitoring,
+  infrastructureHealth,
+  incidentDetection,
+];
+
+const AGENT_IDS = [
+  trafficControl.AGENT_ID,
+  emergencyResponse.AGENT_ID,
+  routing.AGENT_ID,
+  congestionPrediction.AGENT_ID,
+  cctvMonitoring.AGENT_ID,
+  infrastructureHealth.AGENT_ID,
+  incidentDetection.AGENT_ID,
+  policyCompliance.AGENT_ID,
+];
+
+const agentHealthRegistry = Object.create(null);
+
+function initHealth(agentId, agentName) {
+  agentHealthRegistry[agentId] = {
+    agentId,
+    agentName,
+    status: 'pending',
+    lastExecutionTime: null,
+    warnings: [],
+    errors: [],
+    proposalCount: 0,
+  };
 }
 
-function cctvMonitoringAgent(ctx) {
-  const msgs = [];
-  const cams = ctx.cameras || [];
-  const yolo = ctx.yoloByCamera || {};
-  cams.forEach((cam) => {
-    const d = yolo[cam.id];
-    if (d && d.vehicle_count > 25) {
-      msgs.push({
-        agent: 'cctv',
-        action: 'high_density_alert',
-        cameraId: cam.id,
-        message: `CCTV agent: ${cam.name} shows ${d.vehicle_count} vehicles — escalate to traffic agent`,
-        priority: 'medium',
-      });
+function updateHealth(result) {
+  const h = agentHealthRegistry[result.agentId];
+  if (!h) return;
+  h.status = result.errors?.length ? 'error' : result.warnings?.length ? 'warning' : result.status || 'ok';
+  h.lastExecutionTime = result.executedAt || new Date().toISOString();
+  h.warnings = result.warnings || [];
+  h.errors = result.errors || [];
+  h.proposalCount = (result.proposals || []).length;
+  h.active = true;
+}
+
+function runOperationalAgents(ctx) {
+  const results = [];
+  OPERATIONAL_AGENTS.forEach((mod) => {
+    initHealth(mod.AGENT_ID, mod.AGENT_NAME);
+    try {
+      const result = mod.run(ctx);
+      updateHealth(result);
+      results.push(result);
+      (result.observations || []).forEach((obs) => memory.recordObservation(mod.AGENT_ID, obs));
+      (result.proposals || []).forEach((p) =>
+        memory.recordRecommendation(mod.AGENT_ID, p.recommendation, { action: p.action })
+      );
+    } catch (err) {
+      const fail = {
+        agentId: mod.AGENT_ID,
+        agentName: mod.AGENT_NAME,
+        proposals: [],
+        observations: [],
+        status: 'error',
+        errors: [err.message || String(err)],
+        executedAt: new Date().toISOString(),
+      };
+      updateHealth(fail);
+      results.push(fail);
     }
   });
-  return msgs;
+  return results;
 }
 
-function formatCoordinationPanel(bus, ctx) {
-  const lines = [];
-  const emerg = bus.find((m) => m.emergency);
-  if (emerg) lines.push(`Emergency: ${emerg.message || emerg.recommendation || 'clearance active'}`);
-  bus.filter((m) => m.triggeredBy === 'emergency').slice(0, 2).forEach((m) => lines.push(m.message));
-  bus.filter((m) => m.agent === 'routing').slice(0, 2).forEach((m) => lines.push(m.message));
-  bus.filter((m) => m.agent === 'cctv').slice(0, 1).forEach((m) => lines.push(m.message));
-  bus.filter((m) => m.agent === 'predictive').slice(0, 1).forEach((m) => lines.push(m.detail || m.recommendation));
-  if (!lines.length) return (ctx.panel || []).slice(0, 4);
+function flattenProposals(agentResults) {
+  const flat = [];
+  agentResults.forEach((r) => {
+    (r.proposals || []).forEach((p) => {
+      flat.push({ ...p, _agentId: r.agentId, _agentName: r.agentName });
+    });
+  });
+  return flat;
+}
+
+function applyPolicy(flat, ctx) {
+  initHealth(policyCompliance.AGENT_ID, policyCompliance.AGENT_NAME);
+  try {
+    const policyResult = policyCompliance.run(ctx, flat);
+    updateHealth(policyResult);
+    const vetoSet = new Set((policyResult.vetoes || []).map((v) => v.index));
+    const filtered = flat.filter((_, idx) => !vetoSet.has(idx));
+    (policyResult.observations || []).forEach((obs) =>
+      memory.recordObservation(policyCompliance.AGENT_ID, obs)
+    );
+    return { filtered, policyResult };
+  } catch (err) {
+    updateHealth({
+      agentId: policyCompliance.AGENT_ID,
+      agentName: policyCompliance.AGENT_NAME,
+      status: 'error',
+      errors: [err.message],
+      executedAt: new Date().toISOString(),
+      proposals: [],
+    });
+    return { filtered: flat, policyResult: null };
+  }
+}
+
+function groupKey(p) {
+  return `${p.action}::${p.target || '_global'}`;
+}
+
+function mergeProposalGroup(group) {
+  const contributors = [...new Set(group.map((p) => p._agentId))];
+  const contributorNames = [...new Set(group.map((p) => p._agentName))];
+  const priorities = group.map((p) => p.priority);
+  const maxPriority = priorities.sort(
+    (a, b) => priorityWeight(b) - priorityWeight(a)
+  )[0] || 'medium';
+
+  let confidence = 0;
+  let weightSum = 0;
+  group.forEach((p) => {
+    const w = priorityWeight(p.priority);
+    confidence += clampConfidence(p.confidence) * w;
+    weightSum += w;
+  });
+  confidence = weightSum ? confidence / weightSum : 0.5;
+  if (contributors.length > 1) confidence = Math.min(0.99, confidence + (contributors.length - 1) * 0.04);
+
+  const reasoning = [...new Set(group.map((p) => p.reasoning).filter(Boolean))].join(' + ');
+  const lead = group.sort((a, b) => priorityWeight(b.priority) - priorityWeight(a.priority))[0];
+
+  return {
+    recommendation: lead.recommendation,
+    action: lead.action,
+    contributors,
+    contributorNames,
+    reasoning: reasoning || lead.reasoning || 'Multi-agent consensus',
+    confidence: Math.round(confidence * 100) / 100,
+    confidencePercent: Math.round(confidence * 100),
+    priority: maxPriority,
+    target: lead.target,
+    timestamp: new Date().toISOString(),
+    sourceChain: group.map((p) => ({
+      agentId: p._agentId,
+      agentName: p._agentName,
+      action: p.action,
+      confidence: p.confidence,
+    })),
+  };
+}
+
+function resolveAndAggregate(filtered) {
+  const groups = Object.create(null);
+  filtered.forEach((p) => {
+    const key = groupKey(p);
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(p);
+  });
+
+  const recommendations = Object.keys(groups)
+    .map((k) => mergeProposalGroup(groups[k]))
+    .sort((a, b) => priorityWeight(b.priority) - priorityWeight(a.priority));
+
+  return recommendations;
+}
+
+function resolveEmergencyConflicts(recommendations) {
+  const hasEmergency = recommendations.some((r) => r.priority === 'critical');
+  if (!hasEmergency) return { recommendations, conflictsResolved: 0 };
+
+  const before = recommendations.length;
+  const resolved = recommendations.filter((r) => {
+    if (r.priority === 'critical') return true;
+    if (String(r.action).includes('reduce') && String(r.action).includes('signal')) return false;
+    return true;
+  });
+  return { recommendations: resolved, conflictsResolved: before - resolved.length };
+}
+
+function formatLegacyCoordination(recommendations, agentResults) {
+  const bus = recommendations.map((r) => ({
+    agent: r.contributors[0] || 'coordinator',
+    agents: r.contributors,
+    action: r.action,
+    message: r.recommendation,
+    recommendation: r.recommendation,
+    priority: r.priority,
+    confidence: r.confidence,
+    reasoning: r.reasoning,
+    emergency: r.priority === 'critical',
+  }));
+
+  agentResults.forEach((r) => {
+    (r.proposals || []).slice(0, 2).forEach((p) => {
+      bus.push({
+        agent: r.agentId,
+        action: p.action,
+        message: p.recommendation,
+        priority: p.priority,
+        proposalOnly: true,
+      });
+    });
+  });
+
+  return bus.slice(0, 25);
+}
+
+function formatCoordinationPanel(recommendations, legacyPrimary) {
+  const lines = recommendations.slice(0, 6).map((r) => {
+    const pct = r.confidencePercent != null ? ` (${r.confidencePercent}%)` : '';
+    return `${r.recommendation}${pct}`;
+  });
+  if (!lines.length && legacyPrimary?.panel?.length) return legacyPrimary.panel.slice(0, 8);
+  if (!lines.length) return ['Traffic flow normal — coordinated agents monitoring'];
   return [...new Set(lines.filter(Boolean))].slice(0, 8);
 }
 
+function countAgents(agentResults) {
+  const counts = {
+    traffic: 0,
+    emergency: 0,
+    prediction: 0,
+    routing: 0,
+    cctv: 0,
+    traffic_control: 0,
+    emergency_response: 0,
+    congestion_prediction: 0,
+    cctv_monitoring: 0,
+    infrastructure_health: 0,
+    incident_detection: 0,
+    policy_compliance: 0,
+  };
+
+  agentResults.forEach((r) => {
+    const n = (r.proposals || []).length;
+    counts[r.agentId] = n;
+    if (r.agentId === 'traffic_control') counts.traffic = n;
+    if (r.agentId === 'emergency_response') counts.emergency = n;
+    if (r.agentId === 'congestion_prediction') counts.prediction = n;
+    if (r.agentId === 'cctv_monitoring') counts.cctv = n;
+  });
+
+  return counts;
+}
+
+function getCoordinationStatus(agentResults, conflictsResolved) {
+  const errors = agentResults.filter((r) => r.status === 'error').length;
+  const warnings = agentResults.filter((r) => r.status === 'warning').length;
+  if (errors) return 'degraded';
+  if (conflictsResolved > 0) return 'conflict_resolved';
+  if (warnings) return 'active_with_warnings';
+  return 'active';
+}
+
+/**
+ * Main coordination entry — sole publisher of final recommendations.
+ */
 function coordinateAgents(ctx) {
-  const base = runAgenticDecisions(ctx);
-  const bus = [...(base.decisions || []), ...routingAgent(ctx), ...cctvMonitoringAgent(ctx)];
+  const legacyPrimary = runAgenticDecisions(ctx);
+  const agentResults = runOperationalAgents(ctx);
+  const flat = flattenProposals(agentResults);
+  const { filtered, policyResult } = applyPolicy(flat, ctx);
 
-  const emergency = bus.filter((m) => m.emergency || m.agent === 'emergency');
-  if (emergency.length) {
-    bus.push({
-      agent: 'traffic',
-      action: 'clear_signal_for_emergency',
-      message: 'Traffic agent: adjusting signals per emergency agent clearance request',
-      priority: 'critical',
-      triggeredBy: 'emergency',
-    });
-    bus.push({
-      agent: 'routing',
-      action: 'hold_corridor',
-      message: 'Routing agent: reserving corridor — alternate roads suggested for general traffic',
-      priority: 'high',
-      triggeredBy: 'emergency',
-    });
-  }
+  let recommendations = resolveAndAggregate(filtered);
+  const { recommendations: resolved, conflictsResolved } = resolveEmergencyConflicts(recommendations);
+  recommendations = resolved;
 
-  const predictive = bus.filter((m) => m.agent === 'predictive' || m.agent === 'prediction');
-  if (predictive.length) {
-    bus.push({
-      agent: 'traffic',
-      action: 'preventive_signal_adjust',
-      message: 'Traffic agent: pre-extending green phase based on forecast',
-      priority: 'medium',
-      triggeredBy: 'prediction',
-    });
-  }
+  recommendations.forEach((r) => {
+    r.contributors.forEach((id) =>
+      memory.recordOutcome(id, `Coordinated: ${r.recommendation}`, { confidence: r.confidence })
+    );
+  });
+
+  const coordination = formatLegacyCoordination(recommendations, agentResults);
+  const panel = formatCoordinationPanel(recommendations, legacyPrimary);
+  const agentHealth = Object.values(agentHealthRegistry);
+  const coordinationStatus = getCoordinationStatus(
+    policyResult ? [...agentResults, policyResult] : agentResults,
+    conflictsResolved
+  );
 
   return {
     ok: true,
-    agents: {
-      traffic: bus.filter((m) => m.agent === 'traffic').length,
-      emergency: bus.filter((m) => m.agent === 'emergency').length,
-      prediction: bus.filter((m) => m.agent === 'predictive' || m.agent === 'prediction').length,
-      routing: bus.filter((m) => m.agent === 'routing').length,
-      cctv: bus.filter((m) => m.agent === 'cctv').length,
-    },
-    coordination: bus.slice(0, 20),
-    panel: formatCoordinationPanel(bus, { ...ctx, panel: base.panel }),
-    primary: base,
+    agents: countAgents(agentResults),
+    coordination,
+    panel,
+    primary: legacyPrimary,
     timestamp: new Date().toISOString(),
+    recommendations,
+    agentHealth,
+    coordinationStatus,
+    conflictsResolved,
+    traceability: recommendations.map((r) => ({
+      recommendation: r.recommendation,
+      contributors: r.contributorNames,
+      contributorIds: r.contributors,
+      reasoning: r.reasoning,
+      confidence: r.confidence,
+      confidencePercent: r.confidencePercent,
+      timestamp: r.timestamp,
+      sourceChain: r.sourceChain,
+      priority: r.priority,
+    })),
+    agentMemory: memory.getAllMemory(),
+    activeAgentCount: agentHealth.filter((h) => h.active).length,
   };
+}
+
+/** @deprecated Use agent modules — kept for tests / direct import */
+function routingAgent(ctx) {
+  return routing.run(ctx).proposals.map((p) => ({
+    agent: 'routing',
+    action: p.action,
+    message: p.recommendation,
+    priority: p.priority,
+  }));
+}
+
+/** @deprecated Use agent modules */
+function cctvMonitoringAgent(ctx) {
+  return cctvMonitoring.run(ctx).proposals.map((p) => ({
+    agent: 'cctv',
+    action: p.action,
+    cameraId: p.target,
+    message: p.recommendation,
+    priority: p.priority,
+  }));
 }
 
 module.exports = {

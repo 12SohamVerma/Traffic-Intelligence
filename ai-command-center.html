@@ -255,6 +255,16 @@
     }
 
     function renderDecisions(combined) {
+      var coordinated = combined.multiAgent && combined.multiAgent.recommendations;
+      if (coordinated && coordinated.length) {
+        TMSData.renderList(document.getElementById('panelDecisions'), coordinated.slice(0, 6), function (r) {
+          var pct = r.confidencePercent != null ? r.confidencePercent : Math.round((r.confidence || 0) * 100);
+          return '<div class="tms-panel-item">' + escapeHtml(r.recommendation) +
+            '<div class="meta">' + pct + '% · ' + escapeHtml((r.contributorNames || r.contributors || []).join(', ')) +
+            (r.reasoning ? ' — ' + escapeHtml(r.reasoning) : '') + '</div></div>';
+        });
+        return;
+      }
       var panel = combined.panel || [];
       var decisions = combined.decisions || [];
       var items = panel.length ? panel : decisions.map(function (d) { return d.recommendation || d.decision; });

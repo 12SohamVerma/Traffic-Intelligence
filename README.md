@@ -43,8 +43,8 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 | 3 | Traffic Digital Twin (layers, timeline, S2) | Complete | `checkpoint-phase-3-complete` |
 | 4 | Unified platform (nav, CCTV preserved, observability) | Complete | `checkpoint-phase-4-complete` |
 | **5** | **Spatial Intelligence & Voice Operations** | **Complete** | **`checkpoint-phase-5-complete`** |
-| 6A | Multi-Agent Expansion (coordinated decisions) | Pending approval | — |
-| 6B | LLM + LangChain enhancement | Planned | — |
+| **6A** | **Multi-Agent Expansion (coordinated decisions)** | **Complete** | **`checkpoint-phase-6A-complete`** |
+| 6B | LLM + LangChain enhancement | Pending approval | — |
 | 7 | CI/CD + monitoring, logs dashboard | Planned | — |
 | 8 | Performance optimization | Planned | — |
 
@@ -57,12 +57,21 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 - Voice entity selection zooms map / globe
 - Report: [`docs/PHASE-5-SPATIAL-VOICE-REPORT.md`](docs/PHASE-5-SPATIAL-VOICE-REPORT.md)
 
-### Rollback (Phase 5)
+### Phase 6A deliverables (complete)
+
+- Eight specialist agents under `traffic-backend/agents/`
+- Coordinator: `traffic-backend/multi_agent_coordinator.js`
+- Decision traceability: contributors, reasoning, confidence, timestamp
+- Multi-agent dashboard on AI Dashboard
+- Report: [`docs/PHASE-6A-MULTI-AGENT-REPORT.md`](docs/PHASE-6A-MULTI-AGENT-REPORT.md)
+
+### Rollback
 
 ```powershell
 git checkout ui-redesign
-git reset --hard checkpoint-phase-5-start   # undo Phase 5 only
-git reset --hard checkpoint-phase-4-complete  # back to Phase 4
+git reset --hard checkpoint-phase-5-complete  # undo Phase 6A
+git reset --hard checkpoint-phase-5-start     # undo Phase 5
+git reset --hard checkpoint-phase-4-complete    # back to Phase 4
 ```
 
 ---

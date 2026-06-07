@@ -563,10 +563,20 @@
       return;
     }
 
-    var decisions = combined.panel || (combined.decisions || []).map(function (d) { return d.recommendation || d.decision; });
-    TMSData.renderList(document.getElementById('aiDecisions'), decisions.filter(Boolean), function (t) {
-      return '<div class="tms-intel-item">' + escapeHtml(t) + '</div>';
-    });
+    var coordinated = combined.multiAgent && combined.multiAgent.recommendations;
+    if (coordinated && coordinated.length) {
+      TMSData.renderList(document.getElementById('aiDecisions'), coordinated.slice(0, 6), function (r) {
+        var pct = r.confidencePercent != null ? r.confidencePercent : Math.round((r.confidence || 0) * 100);
+        return '<div class="tms-intel-item"><strong>' + escapeHtml(r.recommendation) + '</strong>' +
+          '<div class="tms-mono" style="font-size:0.7rem;margin-top:0.2rem;">' +
+          pct + '% · ' + escapeHtml((r.contributorNames || r.contributors || []).join(', ')) + '</div></div>';
+      });
+    } else {
+      var decisions = combined.panel || (combined.decisions || []).map(function (d) { return d.recommendation || d.decision; });
+      TMSData.renderList(document.getElementById('aiDecisions'), decisions.filter(Boolean), function (t) {
+        return '<div class="tms-intel-item">' + escapeHtml(t) + '</div>';
+      });
+    }
 
     TMSData.renderList(document.getElementById('aiForecasts'), combined.predictiveWarnings || [], function (w) {
       return '<div class="tms-intel-item tms-intel-item--warn">' + escapeHtml(w.warning || w.name || 'Forecast') + '</div>';
