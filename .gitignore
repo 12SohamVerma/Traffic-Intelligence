@@ -1,0 +1,33 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+
+# Models
+*.pt
+*.pth
+*.weights
+*.yolov8
+
+# Dataset folder
+Vehicle Detection 2.0.v1175-testv1.yolov8/
+
+# Images/Videos
+*.jpg
+*.jpeg
+*.png
+*.mp4
+*.avi
+
+# Generated outputs
+traffic-backend/static/output*
+traffic-backend/static/test_*
+
+# VS Code
+.vscode/
+
+# Environment
+.env

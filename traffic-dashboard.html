@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Overview — Traffic Management System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0a0e14;
+      --sidebar: #111820;
+      --glass: rgba(22, 27, 34, 0.7);
+      --glass-border: rgba(45, 212, 191, 0.12);
+      --accent: #2dd4bf;
+      --accent-glow: rgba(45, 212, 191, 0.25);
+      --purple: #a78bfa;
+      --amber: #fbbf24;
+      --red: #f85149;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --border: rgba(255,255,255,0.06);
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Outfit', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; overflow-x: hidden; }
+    /* ----- Sidebar (PTU-style) ----- */
+    .sidebar {
+      width: 260px;
+      min-width: 260px;
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      z-index: 10;
+    }
+    .sidebar-logo {
+      padding: 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .sidebar-logo-icon {
+      width: 44px;
+      height: 44px;
+      background: linear-gradient(135deg, var(--accent), #0d9488);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+      flex-shrink: 0;
+    }
+    .sidebar-logo span { font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
+    .sidebar-nav { flex: 1; padding: 0.75rem 0; }
+    .sidebar-nav a {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.7rem 1.25rem;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.2s, background 0.2s;
+      border-left: 3px solid transparent;
+    }
+    .sidebar-nav a:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+    .sidebar-nav a.active { color: var(--accent); background: rgba(45, 212, 191, 0.08); border-left-color: var(--accent); }
+    .sidebar-nav a::before { content: attr(data-icon); font-size: 1.1em; }
+    .sidebar-logout {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.7rem 1.25rem;
+      width: 100%;
+      border: none;
+      border-left: 3px solid transparent;
+      background: none;
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      text-align: left;
+      transition: color 0.2s, background 0.2s;
+    }
+    .sidebar-logout:hover { color: var(--red); background: rgba(248, 81, 73, 0.08); }
+    .sidebar-logout::before { content: attr(data-icon); font-size: 1.1em; }
+    /* Main content area */
+    .main-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    /* Top header bar (search, notifications, account) */
+    .topbar {
+      padding: 0.875rem 1.5rem;
+      background: var(--glass);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .search-wrap {
+      flex: 1;
+      min-width: 200px;
+      max-width: 360px;
+      position: relative;
+    }
+    .search-wrap input {
+      width: 100%;
+      padding: 0.6rem 1rem 0.6rem 2.5rem;
+      background: rgba(10, 14, 20, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-size: 0.9rem;
+      font-family: inherit;
+    }
+    .search-wrap input::placeholder { color: var(--muted); }
+    .search-wrap::before { content: '🔍'; position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); font-size: 0.85rem; opacity: 0.6; }
+    .topbar-actions { display: flex; align-items: center; gap: 0.5rem; }
+    .topbar-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03);
+      color: var(--muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      transition: background 0.2s, color 0.2s;
+    }
+    .topbar-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+    .account-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 0.75rem;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .account-btn span:first-child { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), #0d9488); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; }
+    /* Content */
+    .content { padding: 1.5rem; flex: 1; }
+    .page-title { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .page-desc { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.5rem; }
+    /* Today's Traffic Overview - circular progress cards (PTU-style) */
+    .overview-cards {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    @media (max-width: 1100px) { .overview-cards { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 560px) { .overview-cards { grid-template-columns: 1fr; } }
+    .overview-card {
+      background: var(--glass);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      padding: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .overview-card:hover { border-color: rgba(45, 212, 191, 0.2); box-shadow: 0 0 24px var(--accent-glow); }
+    .overview-card .ring-wrap {
+      width: 72px;
+      height: 72px;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .overview-card .ring {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: conic-gradient(var(--ring-color) calc(var(--pct) * 3.6deg), rgba(255,255,255,0.06) 0);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .overview-card .ring-inner {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background: var(--sidebar);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      font-size: 1.1rem;
+      color: var(--text);
+    }
+    .overview-card .label { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.2rem; }
+    .overview-card .value { font-size: 1.25rem; font-weight: 700; }
+    .overview-card .sub { font-size: 0.75rem; color: var(--red); margin-top: 0.35rem; }
+    /* Glass cards for main content */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 1.25rem;
+    }
+    @media (max-width: 900px) { .dashboard-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 768px) {
+      .sidebar { width: 72px; min-width: 72px; }
+      .sidebar-logo span { display: none; }
+      .sidebar-nav a, .sidebar-logout { justify-content: center; padding: 0.75rem; font-size: 0; }
+      .sidebar-nav a::before, .sidebar-logout::before { font-size: 1.25rem; }
+    }
+    .card {
+      background: var(--glass);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+    .card:hover { border-color: rgba(45, 212, 191, 0.15); }
+    .card-header {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      font-size: 0.95rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card-header span { font-weight: 400; font-size: 0.8rem; color: var(--muted); }
+    .map-container { padding: 1.25rem; min-height: 380px; }
+    .intersection-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 2px;
+      max-width: 420px;
+      margin: 0 auto;
+      aspect-ratio: 4/3;
+    }
+    .road {
+      background: rgba(255,255,255,0.06);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .road.horizontal { grid-column: span 2; }
+    .road.vertical { grid-row: span 2; }
+    .road.center { background: rgba(45, 212, 191, 0.15); min-height: 14px; min-width: 14px; }
+    .traffic-light {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      transition: box-shadow 0.3s, background 0.3s;
+    }
+    .traffic-light.red { background: var(--red); box-shadow: 0 0 14px var(--red); }
+    .traffic-light.amber { background: var(--amber); box-shadow: 0 0 14px var(--amber); }
+    .traffic-light.green { background: var(--accent); box-shadow: 0 0 14px var(--accent-glow); }
+    .traffic-light.off { background: var(--bg); box-shadow: none; }
+    .junction-label { position: absolute; font-family: 'JetBrains Mono', monospace; font-size: 0.65rem; color: var(--muted); top: 2px; left: 2px; }
+    .alerts-list { padding: 0.75rem; max-height: 320px; overflow-y: auto; }
+    .alert-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      padding: 0.85rem 1rem;
+      border-radius: 10px;
+      margin-bottom: 0.5rem;
+      border-left: 3px solid var(--border);
+      background: rgba(255,255,255,0.02);
+      transition: background 0.2s;
+    }
+    .alert-item:hover { background: rgba(255,255,255,0.04); }
+    .alert-item.congestion { border-left-color: var(--amber); }
+    .alert-item.incident { border-left-color: var(--red); }
+    .alert-item.clear { border-left-color: var(--accent); }
+    .alert-item.info { border-left-color: var(--purple); }
+    .alert-icon { font-size: 1.1rem; flex-shrink: 0; }
+    .alert-body { flex: 1; min-width: 0; }
+    .alert-title { font-weight: 500; font-size: 0.9rem; margin-bottom: 0.2rem; }
+    .alert-meta { font-size: 0.75rem; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+    .traffic-lights-panel { padding: 1rem 1.25rem; }
+    .light-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    .light-row:last-child { border-bottom: none; }
+    .light-name { font-weight: 500; }
+    .light-status { display: flex; align-items: center; gap: 0.5rem; }
+    .light-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .light-dot.red { background: var(--red); }
+    .light-dot.amber { background: var(--amber); }
+    .light-dot.green { background: var(--accent); }
+    .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.3rem 0.6rem;
+      background: rgba(45, 212, 191, 0.15);
+      border: 1px solid rgba(45, 212, 191, 0.3);
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--accent);
+    }
+    .live-dot { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; animation: pulse 1.5s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    footer {
+      padding: 0.75rem 1.5rem;
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      background: var(--glass);
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-icon">🚦</div>
+      <span>Traffic</span>
+    </div>
+    <nav class="sidebar-nav">
+      <a href="/traffic-dashboard.html" class="active" data-icon="📊">Overview</a>
+      <a href="/traffic-management.html" data-icon="🗺️">Traffic</a>
+      <a href="/index.html" data-icon="📹">Surveillance</a>
+      <a href="/ai-dashboard.html" data-icon="🤖">AI Dashboard</a>
+      <button type="button" id="btnLogout" class="sidebar-logout" data-icon="🚪">Logout</button>
+    </nav>
+  </aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="search-wrap">
+        <input type="text" placeholder="Search junctions, roads, reports..." aria-label="Search">
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="topbar-btn" aria-label="Notifications">🔔</button>
+        <div class="account-btn">
+          <span>👤</span>
+          <span>Account</span>
+          <span>▼</span>
+        </div>
+      </div>
+    </header>
+    <main class="content">
+      <h1 class="page-title">Today's Traffic Overview</h1>
+      <p class="page-desc">Real-time metrics across the network</p>
+      <section class="overview-cards">
+        <div class="overview-card" style="--ring-color: var(--accent); --pct: 75;">
+          <div class="ring-wrap">
+            <div class="ring"><div class="ring-inner" id="statCongested">75</div></div>
+          </div>
+          <div>
+            <div class="label">Traffic Congested</div>
+            <div class="value">75% Congested</div>
+            <div class="sub" id="statRoadsClosed">12 Roads Busy</div>
+          </div>
+        </div>
+        <div class="overview-card" style="--ring-color: var(--muted); --pct: 40;">
+          <div class="ring-wrap">
+            <div class="ring"><div class="ring-inner">40</div></div>
+          </div>
+          <div>
+            <div class="label">E-Challan</div>
+            <div class="value">Paid 20 · Pending 18</div>
+            <div class="sub">38 Violations</div>
+          </div>
+        </div>
+        <div class="overview-card" style="--ring-color: var(--amber); --pct: 20;">
+          <div class="ring-wrap">
+            <div class="ring"><div class="ring-inner" id="statAccident">2</div></div>
+          </div>
+          <div>
+            <div class="label">Accidents</div>
+            <div class="value">Injured 2 · Deaths 0</div>
+            <div class="sub" id="statRecentAccident">02 Recent</div>
+          </div>
+        </div>
+        <div class="overview-card" style="--ring-color: var(--purple); --pct: 80;">
+          <div class="ring-wrap">
+            <div class="ring"><div class="ring-inner" id="statParking">80</div></div>
+          </div>
+          <div>
+            <div class="label">Parking</div>
+            <div class="value">80% Occupied</div>
+            <div class="sub">20% Available</div>
+          </div>
+        </div>
+      </section>
+      <div class="dashboard-grid">
+        <div class="card">
+          <div class="card-header">
+            Network Overview
+            <span>Simulated junctions</span>
+          </div>
+          <div class="map-container">
+            <div class="intersection-grid" id="junctionGrid"></div>
+          </div>
+        </div>
+        <div>
+          <div class="card" style="margin-bottom: 1rem;">
+            <div class="card-header">
+              Traffic Lights Status
+              <span class="live-badge"><span class="live-dot"></span> Live</span>
+            </div>
+            <div class="traffic-lights-panel" id="lightsPanel"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">Alerts & Incidents</div>
+            <div class="alerts-list" id="alertsList"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer>Traffic Management System — Last updated: <span id="lastUpdate">--</span></footer>
+  </div>
+  <script>
+    const JUNCTIONS = [
+      { id: 'J1', name: 'Main & 1st' }, { id: 'J2', name: 'Main & 2nd' },
+      { id: 'J3', name: 'Oak & 1st' }, { id: 'J4', name: 'Oak & 2nd' },
+      { id: 'J5', name: 'Park & 1st' }, { id: 'J6', name: 'Park & 2nd' },
+    ];
+    const LIGHT_STATES = ['red', 'amber', 'green'];
+    let junctionStates = {};
+    const ALERTS = [
+      { type: 'congestion', icon: '⚠️', title: 'Heavy traffic on Main St', meta: 'J1–J2 • 12 min', id: 1 },
+      { type: 'incident', icon: '🚨', title: 'Minor collision at Oak & 2nd', meta: 'J4 • Clearing', id: 2 },
+      { type: 'clear', icon: '✅', title: 'Park Ave flow normal', meta: 'J5–J6', id: 3 },
+      { type: 'info', icon: 'ℹ️', title: 'Signal timing adjusted J2', meta: '2 min ago', id: 4 },
+    ];
+    function randomState() { return LIGHT_STATES[Math.floor(Math.random() * LIGHT_STATES.length)]; }
+    function buildJunctionGrid() {
+      const grid = document.getElementById('junctionGrid');
+      grid.innerHTML = '';
+      const positions = [ { row: 0, col: 0 }, { row: 0, col: 2 }, { row: 1, col: 0 }, { row: 1, col: 2 }, { row: 2, col: 0 }, { row: 2, col: 2 } ];
+      JUNCTIONS.forEach((j, i) => {
+        if (!junctionStates[j.id]) junctionStates[j.id] = randomState();
+        const pos = positions[i];
+        const div = document.createElement('div');
+        div.className = 'road center';
+        div.style.gridRow = pos.row + 1; div.style.gridColumn = pos.col + 1;
+        div.innerHTML = `<div class="traffic-light ${junctionStates[j.id]}" data-junction="${j.id}" title="${j.name}"></div><span class="junction-label nw">${j.id}</span>`;
+        grid.appendChild(div);
+      });
+      [ { r: 0, c: 1, cls: 'horizontal' }, { r: 1, c: 1, cls: 'horizontal' }, { r: 2, c: 1, cls: 'horizontal' }, { r: 0, c: 3, cls: 'horizontal' }, { r: 1, c: 3, cls: 'horizontal' }, { r: 2, c: 3, cls: 'horizontal' }, { r: 1, c: 0, cls: 'vertical' }, { r: 1, c: 2, cls: 'vertical' } ].forEach(({ r, c, cls }) => {
+        const cell = document.createElement('div');
+        cell.className = `road ${cls}`; cell.style.gridRow = r + 1; cell.style.gridColumn = c + 1;
+        grid.appendChild(cell);
+      });
+    }
+    function renderLightsPanel() {
+      document.getElementById('lightsPanel').innerHTML = JUNCTIONS.map(j => {
+        const state = junctionStates[j.id] || 'green';
+        return `<div class="light-row"><span class="light-name">${j.id} — ${j.name}</span><span class="light-status"><span class="light-dot ${state}"></span><span>${state}</span></span></div>`;
+      }).join('');
+    }
+    function renderAlerts() {
+      document.getElementById('alertsList').innerHTML = ALERTS.map(a =>
+        `<div class="alert-item ${a.type}"><span class="alert-icon">${a.icon}</span><div class="alert-body"><div class="alert-title">${a.title}</div><div class="alert-meta">${a.meta}</div></div></div>`
+      ).join('');
+    }
+    function cycleLights() {
+      // If AI is active, keep AI-set states (pollAIDetect() will update them).
+      if (window._aiTraffic && window._aiTraffic.level) {
+        buildJunctionGrid(); renderLightsPanel();
+        return;
+      }
+      // Fallback: simulated cycling (kept for initial load / when AI data is not provided).
+      JUNCTIONS.forEach(j => {
+        const idx = LIGHT_STATES.indexOf(junctionStates[j.id]);
+        junctionStates[j.id] = LIGHT_STATES[(idx + 1) % 3];
+      });
+      buildJunctionGrid(); renderLightsPanel();
+    }
+    function updateTimestamp() { document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString(); }
+    buildJunctionGrid(); renderLightsPanel(); renderAlerts(); updateTimestamp();
+    setInterval(cycleLights, 4000); setInterval(updateTimestamp, 1000);
+
+    // --- Backend AI integration (background, no UI change) ---
+    function setAlertsFromAI(level, vehicles, satelliteCount) {
+      if (level === 'HIGH') {
+        ALERTS[0].type = 'congestion';
+        ALERTS[0].title = 'Heavy traffic detected';
+        ALERTS[0].meta = `Vehicles: ${vehicles} • Main routes busy`;
+        ALERTS[1].type = 'incident';
+        ALERTS[1].title = 'Incident/slowdown possible';
+        ALERTS[1].meta = `Satellite objects: ${satelliteCount || 0}`;
+        ALERTS[2].type = 'info';
+        ALERTS[2].title = 'Alternate route suggested';
+        ALERTS[2].meta = `Use side lanes • Reduce congestion`;
+        ALERTS[3].type = 'info';
+        ALERTS[3].title = 'Signal timing adjusted';
+        ALERTS[3].meta = 'Optimizing for traffic density';
+        return;
+      }
+
+      if (level === 'MEDIUM') {
+        ALERTS[0].type = 'congestion';
+        ALERTS[0].title = 'Moderate traffic flow';
+        ALERTS[0].meta = `Vehicles: ${vehicles} • Monitor lanes`;
+        ALERTS[1].type = 'info';
+        ALERTS[1].title = 'No major incidents';
+        ALERTS[1].meta = `Satellite objects: ${satelliteCount || 0}`;
+        ALERTS[2].type = 'clear';
+        ALERTS[2].title = 'Traffic steady';
+        ALERTS[2].meta = 'Signals remain adaptive';
+        ALERTS[3].type = 'info';
+        ALERTS[3].title = 'Signal cycle updated';
+        ALERTS[3].meta = 'Minor adjustments for throughput';
+        return;
+      }
+
+      // LOW
+      ALERTS[0].type = 'clear';
+      ALERTS[0].title = 'Traffic flow normal';
+      ALERTS[0].meta = `Vehicles: ${vehicles} • No congestion detected`;
+      ALERTS[1].type = 'info';
+      ALERTS[1].title = 'All clear';
+      ALERTS[1].meta = `Satellite objects: ${satelliteCount || 0}`;
+      ALERTS[2].type = 'clear';
+      ALERTS[2].title = 'Recommended: keep current routing';
+      ALERTS[2].meta = 'Stable traffic conditions';
+      ALERTS[3].type = 'info';
+      ALERTS[3].title = 'Signal timing optimal';
+      ALERTS[3].meta = 'Maintain current phase allocation';
+    }
+
+    function applyAIToDashboard(data) {
+      const vehicles = Array.isArray(data?.cctv) ? data.cctv.length : 0;
+      const laneInfo = Array.isArray(data?.lane) ? data.lane : [];
+      const satelliteInfo = Array.isArray(data?.satellite) ? data.satellite : [];
+      const satelliteCount = satelliteInfo.length;
+
+      let level = 'LOW';
+      if (vehicles > 20) level = 'HIGH';
+      else if (vehicles > 10) level = 'MEDIUM';
+
+      // Expose for cycleLights() to avoid simulated overwrites.
+      window._aiTraffic = {
+        level,
+        vehicles,
+        laneCount: laneInfo.length,
+        satelliteCount,
+        updatedAt: Date.now()
+      };
+
+      // Update junction states (used by buildJunctionGrid / renderLightsPanel).
+      const targetState = (level === 'HIGH') ? 'red' : (level === 'MEDIUM') ? 'amber' : 'green';
+      JUNCTIONS.forEach(j => { junctionStates[j.id] = targetState; });
+      buildJunctionGrid(); renderLightsPanel();
+
+      // Update existing congestion cards (no UI structure changes; only numbers/text).
+      const congestedPct = (level === 'HIGH') ? 75 : (level === 'MEDIUM') ? 40 : 20;
+      const roadsBusy = (level === 'HIGH') ? 12 : (level === 'MEDIUM') ? 7 : 3;
+      const accidents = (level === 'HIGH') ? 2 : (level === 'MEDIUM') ? 1 : 0;
+      const recentAcc = String(accidents).padStart(2, '0') + ' Recent';
+      const parkingPct = (level === 'HIGH') ? 80 : (level === 'MEDIUM') ? 60 : 30;
+
+      const statCongested = document.getElementById('statCongested');
+      if (statCongested) {
+        statCongested.textContent = congestedPct;
+        const card = statCongested.closest('.overview-card');
+        if (card) card.style.setProperty('--pct', congestedPct);
+      }
+      const statRoadsClosed = document.getElementById('statRoadsClosed');
+      if (statRoadsClosed) statRoadsClosed.textContent = `${roadsBusy} Roads Busy`;
+      const statAccident = document.getElementById('statAccident');
+      if (statAccident) statAccident.textContent = accidents;
+      const statRecentAccident = document.getElementById('statRecentAccident');
+      if (statRecentAccident) statRecentAccident.textContent = recentAcc;
+      const statParking = document.getElementById('statParking');
+      if (statParking) {
+        statParking.textContent = parkingPct;
+        const card = statParking.closest('.overview-card');
+        if (card) card.style.setProperty('--pct', parkingPct);
+      }
+
+      // Update existing alerts list.
+      setAlertsFromAI(level, vehicles, satelliteCount);
+      renderAlerts();
+    }
+
+    function pollAIDetect() {
+      const imagePath = window._aiImagePath || null;
+      if (!imagePath) return;
+      fetch('http://localhost:3000/detect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imagePath: imagePath })
+      })
+      .then(function(res) { return res.json(); })
+      .then(function(data) {
+        console.log('AI Result:', data);
+        if (!data || data.error) return;
+        applyAIToDashboard(data);
+      })
+      .catch(function(err) { console.error('AI Error:', err); });
+    }
+    setInterval(pollAIDetect, 10000);
+    // To activate: window._aiImagePath = 'D:/path/to/image.jpg'
+    // --- End AI integration ---
+
+    (function authAndNav() {
+      if (!window.location.pathname || window.location.pathname === '/login.html') return;
+      fetch(window.location.origin + '/api/me', { credentials: 'include' }).then(function(r) { if (r.status === 401) window.location.href = '/login.html'; }).catch(function() { window.location.href = '/login.html'; });
+      document.getElementById('btnLogout').addEventListener('click', function() {
+        fetch(window.location.origin + '/api/logout', { method: 'POST', credentials: 'include' }).then(function() { window.location.href = '/login.html'; });
+      });
+    })();
+  </script>
+</body>
+</html>

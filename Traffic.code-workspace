@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"path": "../Sanyam/rail-qr-system"
+		},
+		{
+			"path": "."
+		}
+	],
+	"settings": {
+		"liveServer.settings.multiRootWorkspaceName": "Traffic manegment system"
+	}
+}

@@ -1,0 +1,6 @@
+# Optional advanced AI modules (install on top of requirements.txt)
+# pip install -r requirements-advanced.txt
+
+langchain-core>=0.2.0
+# langchain-openai>=0.1.0   # if using OpenAI via LangChain
+# openai>=1.0.0
