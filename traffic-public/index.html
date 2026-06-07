@@ -3,265 +3,182 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Traffic Control — Smarter than Google Maps</title>
+  <title>Public Control — Traffic AI Platform</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/animations.css">
+  <link rel="stylesheet" href="/public/css/pages.css">
+  <style>
+    #map { height: 340px; width: 100%; border-radius: var(--radius); background: var(--bg-subtle); border: 1px solid var(--border); }
+    .tms-stop-row {
+      display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem;
+      padding: 0.4rem 0.5rem; background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); font-size: 0.85rem;
+    }
+    .tms-stop-row .num { font-weight: 600; color: var(--text-secondary); min-width: 1.5rem; }
+    .tms-stop-row input { flex: 1; }
+    .tms-mode-btns { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+    .tms-mode-btns .tms-btn.active { background: var(--success); color: #fff; border-color: var(--success); }
+    .tms-route-result { margin-top: 0.5rem; padding: 0.5rem; background: var(--success-light); border-radius: var(--radius-sm); font-size: 0.85rem; color: var(--success); }
+    .tms-lane-row, .tms-priority-row, .tms-congestion-row { padding: 0.3rem 0; font-size: 0.8rem; border-bottom: 1px solid var(--border-light); }
+    .tms-lane-row:last-child, .tms-priority-row:last-child, .tms-congestion-row:last-child { border-bottom: none; }
+    .tms-lane-row.suggested { color: var(--success); }
+    .tms-congestion-row.high { color: var(--danger); }
+    .tms-congestion-row.med { color: var(--warning); }
+    .tms-congestion-row.low { color: var(--success); }
+    .tms-pin-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 0.4rem 0.5rem; background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); margin-bottom: 0.3rem; font-size: 0.8rem;
+    }
+    .tms-pin-row .coords { font-size: 0.7rem; color: var(--text-secondary); }
+    .tms-pins-list { max-height: 200px; overflow-y: auto; }
+    .tms-road-closure-item { font-size: 0.8rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border-light); color: var(--warning); }
+    .tms-offline-badge { display: none; }
+    .tms-offline-badge.visible { display: inline-flex; }
+    .tms-route-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
+    .tms-reliability-badge { font-size: 0.75rem; color: var(--success); margin-top: 0.5rem; }
+  </style>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg: #0c0e11;
-      --card: #161a1f;
-      --card-hover: #1e2329;
-      --green: #22c55e;
-      --amber: #eab308;
-      --red: #ef4444;
-      --blue: #3b82f6;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --border: #334155;
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; line-height: 1.5; }
-
-    header {
-      padding: 0.75rem 1.25rem;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-    }
-    .logo { display: flex; align-items: center; gap: 0.5rem; }
-    .logo h1 { font-size: 1.1rem; font-weight: 700; }
-    .header-meta { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; font-size: 0.75rem; }
-    .gps-status { color: var(--muted); }
-    .gps-status.acquired { color: var(--green); }
-    .data-freshness { color: var(--muted); }
-    .offline-badge { background: var(--amber); color: #000; padding: 0.2rem 0.5rem; border-radius: 4px; font-weight: 600; display: none; }
-    .offline-badge.visible { display: inline-block; }
-
-    .tabs { display: flex; border-bottom: 1px solid var(--border); overflow-x: auto; }
-    .tab { padding: 0.6rem 0.75rem; background: none; border: none; color: var(--muted); font-family: inherit; font-size: 0.8rem; cursor: pointer; white-space: nowrap; }
-    .tab:hover { color: var(--text); }
-    .tab.active { color: var(--blue); border-bottom: 2px solid var(--blue); }
-
-    .view { display: none; padding: 1rem; }
-    .view.active { display: block; }
-
-    .section-title { font-size: 0.9rem; font-weight: 600; margin-bottom: 0.5rem; color: var(--text); }
-    .section-desc { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.75rem; }
-
-    #map { height: 340px; width: 100%; border-radius: 10px; background: var(--card); }
-    .map-wrap { margin-bottom: 1rem; }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      padding: 0.45rem 0.7rem;
-      background: var(--blue);
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      font-family: inherit;
-      font-size: 0.8rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .btn:hover { filter: brightness(1.1); }
-    .btn.secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
-    .btn.danger { background: var(--red); }
-    .btn.small { padding: 0.3rem 0.5rem; font-size: 0.75rem; }
-
-    .stops-list { margin-bottom: 0.75rem; }
-    .stop-row {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      margin-bottom: 0.4rem;
-      padding: 0.4rem 0.5rem;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      font-size: 0.85rem;
-    }
-    .stop-row .num { font-weight: 600; color: var(--muted); min-width: 1.5rem; }
-    .stop-row input { flex: 1; padding: 0.35rem 0.5rem; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 0.8rem; }
-    .multimodal-btns { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
-    .multimodal-btns button { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
-    .multimodal-btns button.active { background: var(--green); color: #fff; }
-    .route-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
-    .route-result { margin-top: 0.5rem; padding: 0.5rem; background: var(--card); border-radius: 6px; font-size: 0.85rem; color: var(--green); }
-
-    .combined-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-    @media (max-width: 900px) { .combined-grid { grid-template-columns: 1fr; } }
-    .combined-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; }
-    .combined-card h4 { font-size: 0.8rem; margin-bottom: 0.4rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
-    .lane-row, .priority-row, .congestion-row { padding: 0.3rem 0; font-size: 0.8rem; border-bottom: 1px solid var(--border); }
-    .lane-row:last-child, .priority-row:last-child, .congestion-row:last-child { border-bottom: none; }
-    .lane-row.suggested { color: var(--green); }
-    .congestion-row.high { color: var(--red); }
-    .congestion-row.med { color: var(--amber); }
-    .congestion-row.low { color: var(--green); }
-    .reliability-badge { font-size: 0.75rem; color: var(--green); margin-top: 0.5rem; }
-    .input-group { margin-bottom: 0.4rem; }
-    .input-group label { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 0.15rem; }
-    .input-group input { width: 100%; padding: 0.4rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 0.8rem; }
-
-    .cctv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
-    @media (max-width: 900px) { .cctv-grid { grid-template-columns: repeat(2, 1fr); } }
-    .cctv-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-    .cctv-card h4 { padding: 0.5rem 0.75rem; font-size: 0.8rem; border-bottom: 1px solid var(--border); }
-    .cctv-card .feed { aspect-ratio: 16/10; background: #000; position: relative; }
-    .cctv-card .feed iframe { width: 100%; height: 100%; border: none; }
-    .cctv-card .feed .live-badge { position: absolute; top: 4px; left: 4px; background: var(--red); color: #fff; font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; }
-    .cctv-card.alert-flash { animation: flash 1s ease; }
-    @keyframes flash { 0%,100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px var(--red); } }
-
-    .alert-item { background: rgba(239, 68, 68, 0.15); border-left: 4px solid var(--red); padding: 0.5rem 0.75rem; margin-bottom: 0.4rem; border-radius: 0 6px 6px 0; font-size: 0.8rem; }
-    .alert-item .animal { font-weight: 600; color: var(--red); }
-    .alert-item .time { font-size: 0.75rem; color: var(--muted); }
-    .animal-banner { position: fixed; top: 0; left: 0; right: 0; background: var(--red); color: #fff; padding: 0.6rem 1rem; text-align: center; font-weight: 600; z-index: 9999; display: none; }
-    .animal-banner.visible { display: block; }
-
-    .pins-list { max-height: 200px; overflow-y: auto; }
-    .pin-row { display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0.5rem; background: var(--card); border-radius: 6px; margin-bottom: 0.3rem; font-size: 0.8rem; }
-    .pin-row .name { font-weight: 500; }
-    .pin-row .coords { font-size: 0.7rem; color: var(--muted); }
-    .road-closure-item { font-size: 0.8rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); color: var(--amber); }
-
-    .container { max-width: 1100px; margin: 0 auto; }
-
-    .nav-links { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-    .nav-links a { color: var(--muted); text-decoration: none; font-size: 0.85rem; padding: 0.4rem 0.6rem; border-radius: 6px; transition: color 0.2s, background 0.2s; }
-    .nav-links a:hover { color: var(--blue); background: var(--card-hover); }
-    .nav-links a.active { color: var(--blue); font-weight: 500; }
-    .nav-links .btn-logout { margin-left: 0.5rem; padding: 0.35rem 0.6rem; background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; font-size: 0.8rem; cursor: pointer; font-family: inherit; }
-    .nav-links .btn-logout:hover { border-color: var(--red); color: var(--red); }
-  </style>
 </head>
-<body>
-  <header>
-    <div class="logo">🚦 <h1>Traffic Control</h1></div>
-    <nav class="nav-links">
-      <a href="/traffic-dashboard.html">Dashboard</a>
-      <a href="/traffic-management.html">City Map</a>
-      <a href="/index.html" class="active">Public Control</a>
-      <a href="/ai-dashboard.html">AI Dashboard</a>
-      <button type="button" class="btn-logout" id="btnLogout">Logout</button>
-    </nav>
-    <div class="header-meta">
-      <span class="gps-status" id="gpsStatus">GPS: Acquiring…</span>
-      <span class="data-freshness" id="dataFreshness">Data: —</span>
-      <span class="offline-badge" id="offlineBadge">Offline — maps cached</span>
-    </div>
-  </header>
+<body class="tms-app tms-platform tms-bg-gradient">
+  <div id="tmsNavRoot"></div>
+  <div id="tmsObsRoot"></div>
 
-  <div class="animal-banner" id="animalBanner">⚠️ <span id="animalBannerText">Animal crossing — drive with caution</span></div>
+  <div class="tms-meta-bar" role="status">
+    <span id="gpsStatus">GPS: Acquiring…</span>
+    <span id="dataFreshness">Data: —</span>
+    <span class="tms-badge tms-badge--warning tms-offline-badge" id="offlineBadge">Offline — maps cached</span>
+  </div>
 
-  <div class="container">
-    <div class="tabs">
-      <button type="button" class="tab active" data-view="dashboard">Dashboard</button>
-      <button type="button" class="tab" data-view="multistop">Multi-stop route</button>
-      <button type="button" class="tab" data-view="map">Map & pins</button>
-      <button type="button" class="tab" data-view="cctv">CCTV</button>
-      <button type="button" class="tab" data-view="alerts">Alerts</button>
+  <div class="tms-animal-banner" id="animalBanner">⚠️ <span id="animalBannerText">Animal crossing — drive with caution</span></div>
+
+  <main class="tms-main tms-main--full tms-platform__main tms-animate-in">
+    <div class="tms-tabs" role="tablist">
+      <button type="button" class="tms-tab tms-tab--active" data-view="dashboard" role="tab">Dashboard</button>
+      <button type="button" class="tms-tab" data-view="multistop" role="tab">Multi-stop route</button>
+      <button type="button" class="tms-tab" data-view="map" role="tab">Map &amp; pins</button>
+      <button type="button" class="tms-tab" data-view="cctv" role="tab">CCTV</button>
+      <button type="button" class="tms-tab" data-view="alerts" role="tab">Alerts</button>
     </div>
 
-    <div id="viewDashboard" class="view active">
-      <p class="section-desc">AI lane management, priority vehicles, congestion solutions. No 10-stop limit, no scraping policy — your data stays local. Data freshness below.</p>
-      <div class="combined-grid">
-        <div class="combined-card">
+    <div id="viewDashboard" class="tms-view tms-view--active" role="tabpanel">
+      <p class="tms-page-desc">AI lane management, priority vehicles, congestion solutions. No 10-stop limit, no scraping policy — your data stays local.</p>
+      <div class="tms-combined-grid">
+        <div class="tms-combined-card">
           <h4>Lane management (AI)</h4>
-          <div id="lanesList">Loading…</div>
+          <div id="lanesList"><div class="tms-empty-state">No live data available</div></div>
         </div>
-        <div class="combined-card">
+        <div class="tms-combined-card">
           <h4>Priority vehicles (AI)</h4>
-          <div id="priorityList">Loading…</div>
+          <div id="priorityList"><div class="tms-empty-state">No live data available</div></div>
         </div>
-        <div class="combined-card">
-          <h4>Congestion & solutions (AI)</h4>
-          <div id="congestionList">Loading…</div>
+        <div class="tms-combined-card">
+          <h4>Congestion &amp; solutions (AI)</h4>
+          <div id="congestionList"><div class="tms-empty-state">No live data available</div></div>
         </div>
-        <div class="combined-card">
+        <div class="tms-combined-card">
           <h4>Road closures</h4>
-          <div id="roadClosuresList">Loading…</div>
+          <div id="roadClosuresList"><div class="tms-empty-state">No live data available</div></div>
         </div>
       </div>
-      <div class="reliability-badge" id="combinedSummary"></div>
+      <div class="tms-reliability-badge" id="combinedSummary"></div>
     </div>
 
-    <div id="viewMultistop" class="view">
-      <p class="section-desc"><strong>No 10-stop limit.</strong> Add as many stops as you need (up to 50). Use "Optimize order" to reorder for the shortest total route — unlike Google Maps.</p>
-      <div class="multimodal-btns">
-        <button type="button" class="btn secondary mode-btn active" data-mode="driving">🚗 Drive</button>
-        <button type="button" class="btn secondary mode-btn" data-mode="walking">🚶 Walk</button>
-        <button type="button" class="btn secondary mode-btn" data-mode="cycling">🚴 Bike</button>
-        <button type="button" class="btn secondary mode-btn" data-mode="transit">🚌 Transit</button>
+    <div id="viewMultistop" class="tms-view" role="tabpanel">
+      <p class="tms-page-desc"><strong>No 10-stop limit.</strong> Add as many stops as you need (up to 50). Use "Optimize order" to reorder for the shortest total route.</p>
+      <div class="tms-mode-btns">
+        <button type="button" class="tms-btn tms-btn--secondary mode-btn active" data-mode="driving">🚗 Drive</button>
+        <button type="button" class="tms-btn tms-btn--secondary mode-btn" data-mode="walking">🚶 Walk</button>
+        <button type="button" class="tms-btn tms-btn--secondary mode-btn" data-mode="cycling">🚴 Bike</button>
+        <button type="button" class="tms-btn tms-btn--secondary mode-btn" data-mode="transit">🚌 Transit</button>
       </div>
-      <div class="stops-list" id="stopsList"></div>
-      <button type="button" class="btn secondary small" id="btnAddStop">+ Add stop</button>
-      <div class="route-actions">
-        <button type="button" class="btn secondary" id="btnUseMyLocation">Use my location (first stop)</button>
-        <button type="button" class="btn secondary" id="btnOptimize">Optimize order</button>
-        <button type="button" class="btn" id="btnGetMultiRoute">Get route</button>
+      <div id="stopsList"></div>
+      <button type="button" class="tms-btn tms-btn--secondary" id="btnAddStop" style="font-size:0.8rem;padding:0.35rem 0.6rem;">+ Add stop</button>
+      <div class="tms-route-actions">
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnUseMyLocation">Use my location (first stop)</button>
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnOptimize">Optimize order</button>
+        <button type="button" class="tms-btn tms-btn--primary" id="btnGetMultiRoute">Get route</button>
       </div>
-      <div id="multiRouteResult" class="route-result"></div>
+      <div id="multiRouteResult" class="tms-route-result"></div>
     </div>
 
-    <div id="viewMap" class="view">
-      <p class="section-desc">High-accuracy GPS. Add unlimited custom pins (no "My Maps" needed). Works offline with cached tiles.</p>
-      <div class="map-wrap">
+    <div id="viewMap" class="tms-view" role="tabpanel">
+      <p class="tms-page-desc">High-accuracy GPS. Add unlimited custom pins. Works offline with cached tiles.</p>
+      <div style="margin-bottom:1rem;">
         <div id="map"></div>
       </div>
-      <button type="button" class="btn secondary" id="btnRefreshGps">Refresh GPS</button>
-      <div class="section-title" style="margin-top:1rem;">Your pins</div>
-      <p class="section-desc">Click map to add a pin, or paste lat,lng below. Export/Import for large datasets.</p>
-      <div class="input-group">
-        <input type="text" id="newPinCoords" placeholder="lat, lng or click map">
-        <button type="button" class="btn small secondary" id="btnAddPin" style="margin-top:0.3rem;">Add pin</button>
+      <button type="button" class="tms-btn tms-btn--secondary" id="btnRefreshGps">Refresh GPS</button>
+      <div class="tms-section-title" style="margin-top:1rem;">Your pins</div>
+      <p class="tms-page-desc">Click map to add a pin, or paste lat,lng below. Export/Import for large datasets.</p>
+      <div style="margin-bottom:0.75rem;">
+        <input type="text" class="tms-input" id="newPinCoords" placeholder="lat, lng or click map">
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnAddPin" style="margin-top:0.3rem;font-size:0.8rem;padding:0.35rem 0.6rem;">Add pin</button>
       </div>
-      <div class="pins-list" id="pinsList"></div>
-      <div style="margin-top:0.5rem;">
-        <button type="button" class="btn small secondary" id="btnExportPins">Export pins (JSON)</button>
-        <button type="button" class="btn small secondary" id="btnImportPins">Import pins</button>
+      <div class="tms-pins-list" id="pinsList"></div>
+      <div style="margin-top:0.5rem;display:flex;gap:0.4rem;flex-wrap:wrap;">
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnExportPins" style="font-size:0.8rem;padding:0.35rem 0.6rem;">Export pins (JSON)</button>
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnImportPins" style="font-size:0.8rem;padding:0.35rem 0.6rem;">Import pins</button>
         <input type="file" id="importPinsFile" accept=".json" style="display:none;">
       </div>
     </div>
 
-    <div id="viewCctv" class="view">
-      <p class="section-desc">360° live feeds. Animal crossing alerts flash the camera card.</p>
+    <div id="viewCctv" class="tms-view" role="tabpanel">
+      <p class="tms-page-desc">360° live feeds. Animal crossing alerts flash the camera card.</p>
       <div class="cctv-grid" id="cctvGrid"></div>
-      <div class="section-title" style="margin-top:1rem;">Latest animal alerts</div>
-      <div id="recentAlertsList"></div>
+      <div class="tms-section-title" style="margin-top:1rem;">Latest animal alerts</div>
+      <div id="recentAlertsList"><div class="tms-empty-state">No alerts yet.</div></div>
     </div>
 
-    <div id="viewAlerts" class="view">
-      <div class="section-title">All animal crossing alerts (real-time)</div>
-      <div id="allAlertsList"></div>
+    <div id="viewAlerts" class="tms-view" role="tabpanel">
+      <div class="tms-section-title">All animal crossing alerts (real-time)</div>
+      <div id="allAlertsList"><div class="tms-empty-state">No alerts yet.</div></div>
     </div>
-  </div>
+  </main>
 
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/geo-config.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/observability-widget.js"></script>
+  <script src="/public/js/cctv-preserved.js"></script>
   <script>
+  (function () {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(function () {});
     }
-    const API_BASE = window.location.origin;
-    const MAX_STOPS = 50;
-    let map, userMarker, routeLayer, socket;
-    let myLatLng = null;
-    let myAccuracy = null;
-    let currentRouteMode = 'driving';
-    let lastRouteGeometry = null;
-    let customPins = JSON.parse(localStorage.getItem('traffic_pins') || '[]');
-    let pinMarkers = [];
-    const animalAlerts = [];
 
-    function initMap() {
-      var defaultCenter = [28.6139, 77.2090];
-      map = L.map('map').setView(defaultCenter, 14);
+    var API_BASE = TMSApi.base;
+    var MAX_STOPS = 50;
+    var map, userMarker, routeLayer, socket;
+    var myLatLng = null;
+    var myAccuracy = null;
+    var currentRouteMode = 'driving';
+    var lastRouteGeometry = null;
+    var customPins = JSON.parse(localStorage.getItem('traffic_pins') || '[]');
+    var pinMarkers = [];
+    var animalAlerts = [];
+    var cameraCentroid = null;
+    var mapInitialized = false;
+
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'cctv' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+    TMSObservability.mount('#tmsObsRoot');
+
+    function esc(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function initMap(center) {
+      if (mapInitialized) return;
+      mapInitialized = true;
+      var lat = center && center.lat != null ? center.lat : 20;
+      var lng = center && center.lng != null ? center.lng : 0;
+      var zoom = center ? 14 : 3;
+      map = L.map('map').setView([lat, lng], zoom);
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
         attribution: '&copy; OSM, ESRI',
         maxZoom: 19
@@ -273,30 +190,32 @@
       renderPinsOnMap();
     }
 
+    TMSGeo.resolveCenter().then(function (center) {
+      initMap(center);
+    });
+
     function updateGpsStatus(text, acquired) {
       var el = document.getElementById('gpsStatus');
-      if (el) { el.textContent = text; el.classList.toggle('acquired', !!acquired); }
+      if (!el) return;
+      el.textContent = text;
+      el.classList.toggle('acquired', !!acquired);
     }
 
     function requestAccurateGps(cb) {
-      if (!navigator.geolocation) { cb(null, 'GPS not supported'); return; }
       updateGpsStatus('GPS: Acquiring (high accuracy)…', false);
-      navigator.geolocation.getCurrentPosition(
-        function (pos) {
-          var lat = pos.coords.latitude, lng = pos.coords.longitude, acc = pos.coords.accuracy;
-          myLatLng = [lat, lng];
-          myAccuracy = acc;
-          var accText = acc != null ? acc.toFixed(1) + ' m' : '—';
-          updateGpsStatus('GPS: ' + lat.toFixed(6) + ', ' + lng.toFixed(6) + ' (±' + accText + ')', true);
-          cb({ lat, lng, accuracy: acc }, null);
-        },
-        function (err) {
+      TMSGeo.getGpsPosition({ highAccuracy: true, timeout: 15000, maximumAge: 0 })
+        .then(function (pos) {
+          myLatLng = [pos.lat, pos.lng];
+          myAccuracy = pos.accuracy;
+          var accText = pos.accuracy != null ? pos.accuracy.toFixed(1) + ' m' : '—';
+          updateGpsStatus('GPS: ' + pos.lat.toFixed(6) + ', ' + pos.lng.toFixed(6) + ' (±' + accText + ')', true);
+          cb({ lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy }, null);
+        })
+        .catch(function (err) {
           var msg = err.code === 1 ? 'Permission denied' : err.code === 2 ? 'Unavailable' : 'Timeout';
-          updateGpsStatus('GPS: ' + msg, false);
-          cb(null, msg);
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-      );
+          updateGpsStatus('GPS: ' + (err.message || msg), false);
+          cb(null, err.message || msg);
+        });
     }
 
     function updateUserMarker(lat, lng) {
@@ -305,7 +224,7 @@
       userMarker = L.marker([lat, lng], {
         icon: L.divIcon({
           className: 'user-marker',
-          html: '<div style="width:14px;height:14px;background:#22c55e;border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>',
+          html: '<div style="width:14px;height:14px;background:#10B981;border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>',
           iconSize: [14, 14],
           iconAnchor: [7, 7]
         })
@@ -314,21 +233,21 @@
     }
 
     function sendLocationToBackend(lat, lng, accuracy) {
-      fetch(API_BASE + '/api/location', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lat, lng, accuracy }) }).catch(function () {});
-      if (socket && socket.connected) socket.emit('location', { lat, lng, accuracy });
+      TMSApi.location.post({ lat: lat, lng: lng, accuracy: accuracy }).catch(function () {});
+      if (socket && socket.connected) socket.emit('location', { lat: lat, lng: lng, accuracy: accuracy });
     }
 
     function drawRoute(geometry) {
       if (!routeLayer || !geometry || !geometry.coordinates) return;
       routeLayer.clearLayers();
       var coords = geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
-      L.polyline(coords, { color: '#22c55e', weight: 5, opacity: 0.9 }).addTo(routeLayer);
+      L.polyline(coords, { color: '#10B981', weight: 5, opacity: 0.9 }).addTo(routeLayer);
       if (map) map.fitBounds(L.latLngBounds(coords), { padding: [20, 20] });
       lastRouteGeometry = geometry;
     }
 
     function getStopsFromUI() {
-      var rows = document.querySelectorAll('#stopsList .stop-row');
+      var rows = document.querySelectorAll('#stopsList .tms-stop-row');
       var points = [];
       rows.forEach(function (row) {
         var input = row.querySelector('input');
@@ -343,42 +262,83 @@
       var list = document.getElementById('stopsList');
       if (!list) return;
       list.innerHTML = points.map(function (p, i) {
-        return '<div class="stop-row" data-index="' + i + '"><span class="num">' + (i + 1) + '</span><input type="text" value="' + p.lat + ', ' + p.lng + '" placeholder="lat, lng"><button type="button" class="btn small danger" data-remove="' + i + '">Remove</button></div>';
+        return '<div class="tms-stop-row" data-index="' + i + '"><span class="num">' + (i + 1) + '</span>' +
+          '<input type="text" class="tms-input" value="' + p.lat + ', ' + p.lng + '" placeholder="lat, lng">' +
+          '<button type="button" class="tms-btn tms-btn--danger" data-remove="' + i + '" style="font-size:0.75rem;padding:0.3rem 0.5rem;">Remove</button></div>';
       }).join('');
       list.querySelectorAll('[data-remove]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var idx = parseInt(this.dataset.remove, 10);
           var pts = getStopsFromUI();
           pts.splice(idx, 1);
-          if (pts.length < 2) pts = pts.length ? pts : [{ lat: 28.61, lng: 77.21 }, { lat: 28.62, lng: 77.22 }];
+          if (pts.length < 2) {
+            getDefaultStops(function (defaults) {
+              setStopsInUI(defaults.length >= 2 ? defaults : pts);
+            });
+            return;
+          }
           setStopsInUI(pts);
         });
       });
     }
 
+    function getDefaultStops(cb) {
+      if (myLatLng) {
+        cb([{ lat: myLatLng[0], lng: myLatLng[1] }, { lat: myLatLng[0] + 0.01, lng: myLatLng[1] }]);
+        return;
+      }
+      if (cameraCentroid) {
+        cb([
+          { lat: cameraCentroid.lat, lng: cameraCentroid.lng },
+          { lat: cameraCentroid.lat + 0.01, lng: cameraCentroid.lng }
+        ]);
+        return;
+      }
+      TMSGeo.resolveCenter().then(function (center) {
+        if (center) {
+          cb([
+            { lat: center.lat, lng: center.lng },
+            { lat: center.lat + 0.01, lng: center.lng }
+          ]);
+        } else {
+          cb([]);
+        }
+      });
+    }
+
     function ensureStops() {
       var list = document.getElementById('stopsList');
-      if (!list || list.querySelectorAll('.stop-row').length >= 2) return;
-      setStopsInUI([{ lat: 28.61, lng: 77.21 }, { lat: 28.62, lng: 77.22 }]);
+      if (!list || list.querySelectorAll('.tms-stop-row').length >= 2) return;
+      getDefaultStops(function (pts) {
+        if (pts.length >= 2) setStopsInUI(pts);
+      });
     }
 
     document.getElementById('btnAddStop').addEventListener('click', function () {
       var pts = getStopsFromUI();
       if (pts.length >= MAX_STOPS) return;
-      pts.push(pts.length ? { lat: pts[pts.length - 1].lat + 0.01, lng: pts[pts.length - 1].lng } : { lat: 28.61, lng: 77.21 });
-      setStopsInUI(pts);
+      if (pts.length) {
+        pts.push({ lat: pts[pts.length - 1].lat + 0.01, lng: pts[pts.length - 1].lng });
+        setStopsInUI(pts);
+      } else {
+        getDefaultStops(function (defaults) {
+          if (defaults.length) {
+            pts.push(defaults[0]);
+            setStopsInUI(pts);
+          }
+        });
+      }
     });
 
     document.getElementById('btnUseMyLocation').addEventListener('click', function () {
       if (!myLatLng) {
         requestAccurateGps(function (pos) {
-          if (pos) {
-            var pts = getStopsFromUI();
-            if (pts.length) pts[0] = { lat: pos.lat, lng: pos.lng };
-            else pts = [{ lat: pos.lat, lng: pos.lng }, { lat: pos.lat + 0.01, lng: pos.lng }];
-            setStopsInUI(pts);
-            updateUserMarker(pos.lat, pos.lng);
-          }
+          if (!pos) return;
+          var pts = getStopsFromUI();
+          if (pts.length) pts[0] = { lat: pos.lat, lng: pos.lng };
+          else pts = [{ lat: pos.lat, lng: pos.lng }, { lat: pos.lat + 0.01, lng: pos.lng }];
+          setStopsInUI(pts);
+          updateUserMarker(pos.lat, pos.lng);
         });
         return;
       }
@@ -391,34 +351,33 @@
     document.getElementById('btnOptimize').addEventListener('click', function () {
       var pts = getStopsFromUI();
       if (pts.length < 2) return;
-      fetch(API_BASE + '/api/route/optimize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ waypoints: pts })
-      }).then(function (r) { return r.json(); }).then(function (data) {
-        if (data.waypoints) setStopsInUI(data.waypoints);
+      TMSApi.route.optimize(pts).then(function (res) {
+        if (res.ok && res.data && res.data.waypoints) setStopsInUI(res.data.waypoints);
       }).catch(function () {});
     });
 
     document.getElementById('btnGetMultiRoute').addEventListener('click', function () {
       var pts = getStopsFromUI();
+      var resultEl = document.getElementById('multiRouteResult');
       if (pts.length < 2) {
-        document.getElementById('multiRouteResult').textContent = 'Add at least 2 stops.';
+        resultEl.textContent = 'Add at least 2 stops.';
         return;
       }
       var profile = currentRouteMode === 'transit' ? 'driving' : currentRouteMode;
-      document.getElementById('multiRouteResult').textContent = 'Routing…';
-      fetch(API_BASE + '/api/route/multi', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile, waypoints: pts })
-      }).then(function (r) { return r.json(); }).then(function (data) {
-        if (data.error) document.getElementById('multiRouteResult').textContent = data.error;
-        else {
-          document.getElementById('multiRouteResult').textContent = data.distance_km + ' km, ~' + data.duration_min + ' min (' + (data.waypoints || pts.length) + ' stops)';
+      resultEl.textContent = 'Routing…';
+      TMSApi.route.multi(profile, pts).then(function (res) {
+        var data = res.data || {};
+        if (data.error) {
+          resultEl.textContent = data.error;
+        } else if (res.ok) {
+          resultEl.textContent = data.distance_km + ' km, ~' + data.duration_min + ' min (' + (data.waypoints || pts.length) + ' stops)';
           if (data.geometry) drawRoute(data.geometry);
+        } else {
+          resultEl.textContent = 'Service unavailable (try offline later).';
         }
-      }).catch(function () { document.getElementById('multiRouteResult').textContent = 'Service unavailable (try offline later).'; });
+      }).catch(function () {
+        resultEl.textContent = 'Service unavailable (try offline later).';
+      });
     });
 
     document.querySelectorAll('.mode-btn').forEach(function (b) {
@@ -431,37 +390,57 @@
 
     function renderCombinedFrame(frame) {
       if (!frame) return;
-      var el = document.getElementById('lanesList');
-      if (el) el.innerHTML = (frame.lanes || []).slice(0, 3).map(function (j) {
-        return '<div style="font-weight:600;font-size:0.75rem;margin-top:0.3rem;">' + (j.name || j.junctionId) + '</div>' +
-          (j.lanes || []).map(function (l) {
-            return '<div class="lane-row ' + (l.suggested ? 'suggested' : '') + '">' + (l.id || '') + ' ' + (l.direction || '') + ' ' + (l.state || '') + ' ' + Math.round((l.occupancy || 0) * 100) + '%' + (l.suggested ? ' ✓' : '') + '</div>';
-          }).join('');
-      }).join('') || '—';
-      el = document.getElementById('priorityList');
-      if (el) el.innerHTML = (frame.priorityVehicles || []).map(function (v) {
-        return '<div class="priority-row">' + (v.type || '') + ' @ ' + (v.cameraId || '') + '</div>';
-      }).join('') || '—';
-      el = document.getElementById('congestionList');
-      if (el) el.innerHTML = (frame.congestion || []).map(function (r) {
+
+      var lanes = (frame.lanes || []).slice(0, 3);
+      TMSData.renderList(document.getElementById('lanesList'), lanes, function (j) {
+        var lanesHtml = (j.lanes || []).map(function (l) {
+          return '<div class="tms-lane-row' + (l.suggested ? ' suggested' : '') + '">' +
+            esc(l.id || '') + ' ' + esc(l.direction || '') + ' ' + esc(l.state || '') + ' ' +
+            Math.round((l.occupancy || 0) * 100) + '%' + (l.suggested ? ' ✓' : '') + '</div>';
+        }).join('');
+        return '<div style="font-weight:600;font-size:0.75rem;margin-top:0.3rem;">' + esc(j.name || j.junctionId) + '</div>' + lanesHtml;
+      });
+
+      TMSData.renderList(document.getElementById('priorityList'), frame.priorityVehicles || [], function (v) {
+        return '<div class="tms-priority-row">' + esc(v.type || '') + ' @ ' + esc(v.cameraId || '') + '</div>';
+      });
+
+      TMSData.renderList(document.getElementById('congestionList'), frame.congestion || [], function (r) {
         var cls = (r.level || 0) >= 0.7 ? 'high' : (r.level || 0) >= 0.4 ? 'med' : 'low';
-        return '<div class="congestion-row ' + cls + '"><span>' + (r.name || r.id) + '</span> ' + Math.round((r.level || 0) * 100) + '%</div><div style="font-size:0.7rem;color:var(--muted);">' + (r.suggestion || '') + '</div>';
-      }).join('') || '—';
-      el = document.getElementById('combinedSummary');
-      if (el && frame.summary) el.textContent = 'Lanes: ' + (frame.summary.openLanes || 0) + ' | Priority: ' + (frame.summary.priorityCount || 0) + ' | Congestion: ' + (frame.summary.avgCongestion || 0);
+        return '<div class="tms-congestion-row ' + cls + '"><span>' + esc(r.name || r.id) + '</span> ' +
+          Math.round((r.level || 0) * 100) + '%</div>' +
+          '<div class="tms-mono" style="font-size:0.7rem;">' + esc(r.suggestion || '') + '</div>';
+      });
+
+      var summaryEl = document.getElementById('combinedSummary');
+      if (frame.summary) {
+        var summaryText = 'Lanes: ' + (frame.summary.openLanes || 0) +
+          ' | Priority: ' + (frame.summary.priorityCount || 0) +
+          ' | Congestion: ' + (frame.summary.avgCongestion || 0);
+        summaryEl.textContent = summaryText;
+        summaryEl.classList.remove('tms-empty-state');
+      } else {
+        TMSData.renderMetric(summaryEl, null);
+      }
     }
 
-    fetch(API_BASE + '/api/road-closures').then(function (r) { return r.json(); }).then(function (data) {
-      var el = document.getElementById('roadClosuresList');
-      if (el) el.innerHTML = (data.closures || []).map(function (c) {
-        return '<div class="road-closure-item">' + (c.name || c.id) + ' — ' + (c.reason || '') + '</div>';
-      }).join('') || 'None';
-    }).catch(function () { document.getElementById('roadClosuresList').textContent = '—'; });
+    TMSApi.roadClosures().then(function (res) {
+      var closures = (res.data && res.data.closures) || [];
+      if (!closures.length) {
+        TMSData.renderHtmlOrEmpty(document.getElementById('roadClosuresList'), '', 'None reported');
+        return;
+      }
+      TMSData.renderList(document.getElementById('roadClosuresList'), closures, function (c) {
+        return '<div class="tms-road-closure-item">' + esc(c.name || c.id) + ' — ' + esc(c.reason || '') + '</div>';
+      });
+    }).catch(function () {
+      TMSData.renderMetric(document.getElementById('roadClosuresList'), null);
+    });
 
     function refreshDataFreshness() {
-      fetch(API_BASE + '/api/data-freshness').then(function (r) { return r.json(); }).then(function (data) {
+      TMSApi.dataFreshness().then(function (res) {
         var el = document.getElementById('dataFreshness');
-        if (el) el.textContent = 'Data: just now';
+        if (el) el.textContent = res.ok ? 'Data: just now' : 'Data: offline';
       }).catch(function () {
         var el = document.getElementById('dataFreshness');
         if (el) el.textContent = 'Data: offline';
@@ -470,8 +449,12 @@
     setInterval(refreshDataFreshness, 30000);
     refreshDataFreshness();
 
-    window.addEventListener('online', function () { document.getElementById('offlineBadge').classList.remove('visible'); });
-    window.addEventListener('offline', function () { document.getElementById('offlineBadge').classList.add('visible'); });
+    window.addEventListener('online', function () {
+      document.getElementById('offlineBadge').classList.remove('visible');
+    });
+    window.addEventListener('offline', function () {
+      document.getElementById('offlineBadge').classList.add('visible');
+    });
     if (!navigator.onLine) document.getElementById('offlineBadge').classList.add('visible');
 
     function playAlertSound() {
@@ -488,64 +471,45 @@
         osc.stop(ctx.currentTime + 0.25);
       } catch (e) {}
     }
+
     function showAnimalBanner(msg) {
       document.getElementById('animalBannerText').textContent = msg || 'Animal crossing — drive with caution';
       document.getElementById('animalBanner').classList.add('visible');
       playAlertSound();
-      setTimeout(function () { document.getElementById('animalBanner').classList.remove('visible'); }, 5000);
+      setTimeout(function () {
+        document.getElementById('animalBanner').classList.remove('visible');
+      }, 5000);
     }
-    function flashCameraCard(camId) {
-      var card = document.querySelector('[data-camera-id="' + camId + '"]');
-      if (card) { card.classList.add('alert-flash'); setTimeout(function () { card.classList.remove('alert-flash'); }, 1200); }
-    }
+
     function addAnimalAlert(alert) {
       animalAlerts.unshift(alert);
       if (animalAlerts.length > 50) animalAlerts.pop();
-      var html = animalAlerts.slice(0, 8).map(function (a) {
-        return '<div class="alert-item"><span class="animal">' + (a.animal || 'Animal') + '</span> at ' + (a.cameraName || a.cameraId) + '<br><span class="time">' + (a.timestamp || '') + '</span></div>';
+
+      var recentHtml = animalAlerts.slice(0, 8).map(function (a) {
+        return '<div class="tms-alert-item"><span style="font-weight:600;color:var(--danger);">' + esc(a.animal || 'Animal') +
+          '</span> at ' + esc(a.cameraName || a.cameraId) + '<br><span class="tms-mono">' + esc(a.timestamp || '') + '</span></div>';
       }).join('');
-      var el = document.getElementById('recentAlertsList');
-      if (el) el.innerHTML = html || 'No alerts yet.';
-      el = document.getElementById('allAlertsList');
-      if (el) el.innerHTML = animalAlerts.map(function (a) {
-        return '<div class="alert-item"><span class="animal">' + (a.animal || 'Animal') + '</span> — ' + (a.cameraName || a.cameraId) + '<br><span class="time">' + (a.timestamp || '') + '</span></div>';
-      }).join('') || 'No alerts yet.';
-      showAnimalBanner(alert.message || (alert.animal + ' at ' + alert.cameraName));
-      flashCameraCard(alert.cameraId);
-    }
 
-    function buildCctvGrid(cameras) {
-      var grid = document.getElementById('cctvGrid');
-      if (!grid) return;
-      grid.innerHTML = (cameras || []).map(function (cam) {
-        var feedId = 'cctv-feed-' + (parseInt(String(cam.id || '').replace(/[^0-9]/g, ''), 10) || 1);
-        return '<div class="cctv-card" data-camera-id="' + cam.id + '"><h4>' + cam.name + ' ' + (cam.angle || '') + '</h4><div class="feed"><span class="live-badge">LIVE</span><img id="' + feedId + '" alt="' + cam.name + '" style="width:100%; height:180px; object-fit:cover;" /></div></div>';
+      var allHtml = animalAlerts.map(function (a) {
+        return '<div class="tms-alert-item"><span style="font-weight:600;color:var(--danger);">' + esc(a.animal || 'Animal') +
+          '</span> — ' + esc(a.cameraName || a.cameraId) + '<br><span class="tms-mono">' + esc(a.timestamp || '') + '</span></div>';
       }).join('');
-      loadCCTVFeed();
-    }
 
-    var FEED_SLOT_MAP = {
-      cctv: ['cctv-feed-1', 'cctv-feed-4'],
-      lane: ['cctv-feed-2', 'cctv-feed-5'],
-      satellite: ['cctv-feed-3', 'cctv-feed-6']
-    };
+      TMSData.renderHtmlOrEmpty(document.getElementById('recentAlertsList'), recentHtml, 'No alerts yet.');
+      TMSData.renderHtmlOrEmpty(document.getElementById('allAlertsList'), allHtml, 'No alerts yet.');
 
-    function loadCCTVFeed() {
-      ['cctv', 'lane', 'satellite'].forEach(function (feedType) {
-        var src = API_BASE + '/detect-image?type=' + feedType + '&t=' + Date.now();
-        (FEED_SLOT_MAP[feedType] || []).forEach(function (id) {
-          var img = document.getElementById(id);
-          if (img) img.src = src;
-        });
-      });
+      showAnimalBanner(alert.message || ((alert.animal || 'Animal') + ' at ' + (alert.cameraName || alert.cameraId)));
+      TMSCctv.flashCameraCard(alert.cameraId);
     }
 
     function connectSocket() {
       socket = io(API_BASE);
-      socket.on('connect', function () {
-        socket.on('cameras', buildCctvGrid);
-        socket.on('animal_alert', addAnimalAlert);
-        socket.on('combined_frame', renderCombinedFrame);
+      TMSCctv.bindSocket(socket, {
+        onCameras: function (cameras) {
+          TMSCctv.buildCctvGrid(cameras, API_BASE);
+        },
+        onAnimalAlert: addAnimalAlert,
+        onCombinedFrame: renderCombinedFrame
       });
     }
 
@@ -554,11 +518,18 @@
       renderPinsList();
       renderPinsOnMap();
     }
+
     function renderPinsList() {
       var list = document.getElementById('pinsList');
       if (!list) return;
+      if (!customPins.length) {
+        TMSData.renderHtmlOrEmpty(list, '', 'No pins yet.');
+        return;
+      }
       list.innerHTML = customPins.map(function (p, i) {
-        return '<div class="pin-row"><div><span class="name">' + (p.name || 'Pin ' + (i + 1)) + '</span><br><span class="coords">' + p.lat + ', ' + p.lng + '</span></div><button type="button" class="btn small danger" data-pin-index="' + i + '">Remove</button></div>';
+        return '<div class="tms-pin-row"><div><span style="font-weight:500;">' + esc(p.name || 'Pin ' + (i + 1)) +
+          '</span><br><span class="coords">' + p.lat + ', ' + p.lng + '</span></div>' +
+          '<button type="button" class="tms-btn tms-btn--danger" data-pin-index="' + i + '" style="font-size:0.75rem;padding:0.3rem 0.5rem;">Remove</button></div>';
       }).join('');
       list.querySelectorAll('[data-pin-index]').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -567,22 +538,25 @@
         });
       });
     }
+
     function renderPinsOnMap() {
-      pinMarkers.forEach(function (m) { if (map && m) map.removeLayer(m); });
+      if (!map) return;
+      pinMarkers.forEach(function (m) { map.removeLayer(m); });
       pinMarkers = [];
       customPins.forEach(function (p) {
         var m = L.marker([p.lat, p.lng], {
           icon: L.divIcon({
             className: 'pin-marker',
-            html: '<div style="width:12px;height:12px;background:#3b82f6;border:2px solid #fff;border-radius:50%;"></div>',
+            html: '<div style="width:12px;height:12px;background:#2563EB;border:2px solid #fff;border-radius:50%;"></div>',
             iconSize: [12, 12],
             iconAnchor: [6, 6]
           })
         }).addTo(map);
-        m.bindPopup((p.name || 'Pin') + '<br>' + p.lat + ', ' + p.lng);
+        m.bindPopup(esc(p.name || 'Pin') + '<br>' + p.lat + ', ' + p.lng);
         pinMarkers.push(m);
       });
     }
+
     document.getElementById('btnAddPin').addEventListener('click', function () {
       var raw = document.getElementById('newPinCoords').value.trim();
       var parts = raw.split(/[\s,]+/).map(Number).filter(function (n) { return !isNaN(n); });
@@ -591,13 +565,18 @@
       savePins();
       document.getElementById('newPinCoords').value = '';
     });
+
     document.getElementById('btnExportPins').addEventListener('click', function () {
       var a = document.createElement('a');
       a.href = 'data:application/json,' + encodeURIComponent(JSON.stringify(customPins, null, 2));
       a.download = 'traffic-pins.json';
       a.click();
     });
-    document.getElementById('btnImportPins').addEventListener('click', function () { document.getElementById('importPinsFile').click(); });
+
+    document.getElementById('btnImportPins').addEventListener('click', function () {
+      document.getElementById('importPinsFile').click();
+    });
+
     document.getElementById('importPinsFile').addEventListener('change', function () {
       var f = this.files[0];
       if (!f) return;
@@ -605,51 +584,60 @@
       r.onload = function () {
         try {
           var arr = JSON.parse(r.result);
-          if (Array.isArray(arr)) { customPins.push.apply(customPins, arr); savePins(); }
+          if (Array.isArray(arr)) {
+            customPins.push.apply(customPins, arr);
+            savePins();
+          }
         } catch (e) {}
       };
       r.readAsText(f);
       this.value = '';
     });
 
-    document.querySelectorAll('.tab').forEach(function (btn) {
+    document.querySelectorAll('.tms-tab').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
-        document.querySelectorAll('.view').forEach(function (v) { v.classList.remove('active'); });
-        this.classList.add('active');
-        var viewId = 'view' + (this.dataset.view.charAt(0).toUpperCase() + this.dataset.view.slice(1));
+        document.querySelectorAll('.tms-tab').forEach(function (b) { b.classList.remove('tms-tab--active'); });
+        document.querySelectorAll('.tms-view').forEach(function (v) { v.classList.remove('tms-view--active'); });
+        this.classList.add('tms-tab--active');
+        var viewId = 'view' + this.dataset.view.charAt(0).toUpperCase() + this.dataset.view.slice(1);
         var view = document.getElementById(viewId);
-        if (view) view.classList.add('active');
+        if (view) view.classList.add('tms-view--active');
         if (this.dataset.view === 'multistop') ensureStops();
+        if (this.dataset.view === 'map' && map) setTimeout(function () { map.invalidateSize(); }, 100);
       });
     });
 
     document.getElementById('btnRefreshGps').addEventListener('click', function () {
-      requestAccurateGps(function (pos, err) {
-        if (err) return;
+      requestAccurateGps(function (pos) {
+        if (!pos) return;
         updateUserMarker(pos.lat, pos.lng);
         sendLocationToBackend(pos.lat, pos.lng, pos.accuracy);
       });
     });
 
-    initMap();
     connectSocket();
-    requestAccurateGps(function (pos, err) {
-      if (err) return;
+    TMSCctv.startFeedRefresh(API_BASE, 2000);
+
+    requestAccurateGps(function (pos) {
+      if (!pos) return;
       updateUserMarker(pos.lat, pos.lng);
       sendLocationToBackend(pos.lat, pos.lng, pos.accuracy);
     });
-    fetch(API_BASE + '/api/cameras').then(function (r) { return r.json(); }).then(function (d) { if (d.cameras) buildCctvGrid(d.cameras); }).catch(function () {});
-    fetch(API_BASE + '/api/ai/combined').then(function (r) { return r.json(); }).then(renderCombinedFrame).catch(function () {});
-    setInterval(loadCCTVFeed, 2000);
-    renderPinsList();
 
-    (function authAndNav() {
-      if (!window.location.pathname || window.location.pathname === '/login.html') return;
-      fetch((typeof API_BASE !== 'undefined' ? API_BASE : window.location.origin) + '/api/me', { credentials: 'include' }).then(function(r) { if (r.status === 401) window.location.href = '/login.html'; }).catch(function() { window.location.href = '/login.html'; });
-      var btn = document.getElementById('btnLogout');
-      if (btn) btn.addEventListener('click', function() { fetch((typeof API_BASE !== 'undefined' ? API_BASE : window.location.origin) + '/api/logout', { method: 'POST', credentials: 'include' }).then(function() { window.location.href = '/login.html'; }); });
-    })();
+    TMSApi.cameras().then(function (res) {
+      var cameras = (res.data && res.data.cameras) || [];
+      if (cameras.length) {
+        TMSCctv.buildCctvGrid(cameras, API_BASE);
+        cameraCentroid = TMSGeo.computeCentroid(cameras);
+      }
+    }).catch(function () {});
+
+    TMSApi.ai.combined().then(function (res) {
+      if (res.ok && res.data) renderCombinedFrame(res.data);
+    }).catch(function () {});
+
+    renderPinsList();
+  })();
   </script>
 </body>
 </html>
