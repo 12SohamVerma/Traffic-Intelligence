@@ -18,6 +18,9 @@
     { id: 'nav_camera', pattern: /\b(navigate to nearest camera|route to nearest camera|show route to nearest camera|directions to nearest camera)\b/i },
     { id: 'nav_congestion', pattern: /\b(navigate to congestion|route to congestion|show route to congestion|directions to congestion|route to congestion zone)\b/i },
     { id: 'nav_emergency', pattern: /\b(navigate to emergency|route to emergency|show route to emergency|directions to emergency|route to emergency location)\b/i },
+    { id: 'explain_signal', pattern: /\b(why.*signal|why was signal|why.*green|signal time increased|why increase.*signal|why.*timing)\b/i },
+    { id: 'explain_route', pattern: /\b(why.*route|why is this route|why.*recommended route|why.*divert)\b/i },
+    { id: 'explain_congestion', pattern: /\b(why.*congestion|why is congestion predicted|why predict.*congestion|why.*density)\b/i },
   ];
 
   var EXAMPLES = [
@@ -30,6 +33,9 @@
     'Navigate to nearest camera',
     'Route to congestion zone',
     'Route to emergency location',
+    'Why was signal time increased?',
+    'Why is this route recommended?',
+    'Why is congestion predicted here?',
   ];
 
   function normalize(text) {
@@ -51,7 +57,8 @@
   }
 
   function needsGps(intentId) {
-    return intentId && intentId !== 'camera_status' && intentId !== 'ai_recommendations';
+    return intentId && intentId !== 'camera_status' && intentId !== 'ai_recommendations' &&
+      intentId !== 'explain_signal' && intentId !== 'explain_route' && intentId !== 'explain_congestion';
   }
 
   function needsNavigation(intentId) {
@@ -217,6 +224,74 @@
     };
   }
 
+  function findRec(recs, pattern) {
+    return (recs || []).find(function (r) {
+      return pattern.test(String(r.action || r.recommendation || ''));
+    });
+  }
+
+  function handleExplain(intentId) {
+    var combined = TMSSpatial.getState().combined;
+    if (!combined) return { text: EMPTY, empty: true, entities: [], intent: intentId };
+    var recs = (combined.multiAgent && combined.multiAgent.recommendations) || [];
+    var parts = [];
+
+    if (intentId === 'explain_signal') {
+      var signal = findRec(recs, /signal|green|timing|duration/i) || recs[0];
+      var contrib = signal ? (signal.contributorNames || signal.contributors || []) : [];
+      contrib.forEach(function (c) {
+        var s = String(c).toLowerCase();
+        if (s.indexOf('traffic') >= 0) parts.push('Traffic Control Agent detected heavy traffic flow.');
+        if (s.indexOf('congestion') >= 0 || s.indexOf('prediction') >= 0) {
+          parts.push('Congestion Prediction Agent forecasted increasing density.');
+        }
+      });
+      if (combined.rlSignal && combined.rlSignal.green_seconds) {
+        parts.push('RL signal model suggests ' + combined.rlSignal.green_seconds + 's green duration.');
+      }
+      if (signal && signal.reasoning) parts.push(signal.reasoning);
+      var pctS = signal && (signal.confidencePercent != null ? signal.confidencePercent : Math.round((signal.confidence || 0) * 100));
+      if (pctS != null) parts.push('Coordinator confidence: ' + pctS + '%.');
+    } else if (intentId === 'explain_route') {
+      var route = findRec(recs, /route|divert|alternate|corridor/i);
+      var contribR = route ? (route.contributorNames || route.contributors || []) : [];
+      contribR.forEach(function (c) {
+        if (String(c).toLowerCase().indexOf('routing') >= 0) {
+          parts.push('Routing Agent recommended alternate corridor based on congestion data.');
+        }
+      });
+      var seg = (combined.congestion || []).find(function (s) { return s.suggestion; });
+      if (seg) parts.push((seg.name || seg.id) + ': ' + seg.suggestion);
+      if (route && route.reasoning) parts.push(route.reasoning);
+      var pctR = route && (route.confidencePercent != null ? route.confidencePercent : Math.round((route.confidence || 0) * 100));
+      if (pctR != null) parts.push('Coordinator confidence: ' + pctR + '%.');
+    } else if (intentId === 'explain_congestion') {
+      var pred = findRec(recs, /congestion|predict|forecast|density/i);
+      var contribP = pred ? (pred.contributorNames || pred.contributors || []) : [];
+      contribP.forEach(function (c) {
+        if (String(c).toLowerCase().indexOf('congestion') >= 0 || String(c).toLowerCase().indexOf('prediction') >= 0) {
+          parts.push('Congestion Prediction Agent forecasted increasing density.');
+        }
+      });
+      var sorted = (combined.congestion || []).slice().sort(function (a, b) { return (b.level || 0) - (a.level || 0); });
+      if (sorted[0]) {
+        parts.push('Highest monitored load: ' + (sorted[0].name || sorted[0].id) +
+          ' at ' + Math.round((sorted[0].level || 0) * 100) + '%.');
+      }
+      if (pred && pred.reasoning) parts.push(pred.reasoning);
+      var pctP = pred && (pred.confidencePercent != null ? pred.confidencePercent : Math.round((pred.confidence || 0) * 100));
+      if (pctP != null) parts.push('Coordinator confidence: ' + pctP + '%.');
+    }
+
+    parts = parts.filter(function (p, i, arr) { return p && arr.indexOf(p) === i; });
+    if (!parts.length && combined.llm && combined.llm.explanations && combined.llm.explanations.length) {
+      parts.push(combined.llm.explanations[0].explanation);
+    }
+    if (!parts.length) return { text: EMPTY, empty: true, entities: [], intent: intentId };
+    var speak = parts.join(' ');
+    return { text: speak, speak: speak, entities: [], intent: intentId };
+  }
+
   function handleNearbyIntel(gps) {
     var intel = TMSSpatial.getNearbyIntelligence(gps);
     if (!intel) return { text: 'GPS unavailable.', empty: true, entities: [], intent: 'nearby_intel' };
@@ -260,6 +335,10 @@
       case 'nav_congestion':
       case 'nav_emergency':
         return Promise.resolve(handleNavigate(intentId, gps));
+      case 'explain_signal':
+      case 'explain_route':
+      case 'explain_congestion':
+        return Promise.resolve(handleExplain(intentId));
       default: return Promise.resolve(null);
     }
   }

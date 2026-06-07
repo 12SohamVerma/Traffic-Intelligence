@@ -157,6 +157,12 @@
 .tms-ma-trace-row { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.2rem 0; font-size: 0.78rem; }
 .tms-ma-trace-row span:first-child { color: var(--text-secondary); flex-shrink: 0; }
 .tms-ma-legacy-line { padding: 0.35rem 0; font-size: 0.85rem; border-bottom: 1px solid var(--border-light); }
+.tms-ma-narrative-card { margin-bottom: 0; }
+.tms-ma-narrative-line { margin: 0 0 0.5rem; font-size: 0.88rem; line-height: 1.45; color: var(--text); }
+.tms-ma-narrative-badge { font-size: 0.68rem; color: var(--success); text-transform: uppercase; letter-spacing: 0.04em; }
+.tms-ma-explain { padding: 0.5rem 0; border-bottom: 1px solid var(--border-light); }
+.tms-ma-explain-text { font-size: 0.85rem; line-height: 1.4; }
+.tms-ma-explain-meta { font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem; }
 @media (max-width: 900px) {
   .tms-ma-grid, .tms-ma-counts { grid-template-columns: 1fr 1fr; }
 }

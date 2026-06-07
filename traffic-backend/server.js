@@ -528,6 +528,8 @@ function getAgentInput() {
     frame.detections = yolo.detections;
     if (frame.vehicleCount == null) frame.vehicleCount = yolo.vehicle_count;
   }
+  frame.llmReasoning = llmCache;
+  frame.langchainSteps = langchainCache;
   return frame;
 }
 
@@ -553,6 +555,20 @@ function buildLlmContext(agent, multi) {
     agentDecisions: agent.decisions,
     predictions: input.predictions,
     panel: multi.panel,
+    recommendations: multi.recommendations || [],
+    traceability: multi.traceability || [],
+    explanations: multi.explanations || [],
+    narrative: multi.narrative || {},
+    agentHealth: multi.agentHealth || [],
+    langchain: langchainCache,
+    routing: (input.congestion || []).filter((s) => s.suggestion).map((s) => ({
+      id: s.id,
+      name: s.name,
+      suggestion: s.suggestion,
+      level: s.level,
+    })),
+    yoloByCamera: input.yoloByCamera,
+    cameras: input.cameras,
   };
 }
 
@@ -573,7 +589,15 @@ async function refreshAdvancedAi() {
     } catch (_) {}
     try {
       const lc = await runLangChainWorkflow(llmCtx);
-      if (lc.ok) langchainCache = { steps: lc.steps || [], conclusion: lc.conclusion || '', engine: lc.engine, updatedAt: Date.now() };
+      if (lc.ok) {
+        langchainCache = {
+          steps: lc.steps || [],
+          conclusion: lc.conclusion || '',
+          engine: lc.engine,
+          workflow: lc.workflow || 'traffic_data→multi_agent→llm→coordinator',
+          updatedAt: Date.now(),
+        };
+      }
     } catch (_) {}
     try {
       const rl = await runRlSignal({ ...llmCtx, junctionId: 'cam1' });
@@ -641,19 +665,26 @@ function getCombinedFrame() {
       agentHealth: multi.agentHealth || [],
       coordinationStatus: multi.coordinationStatus || 'active',
       traceability: multi.traceability || [],
+      explanations: multi.explanations || [],
+      narrative: multi.narrative || { summary: '', lines: [], grounded: false },
+      llmReasoning: multi.llmReasoning || {},
       activeAgentCount: multi.activeAgentCount || 0,
       conflictsResolved: multi.conflictsResolved || 0,
       timestamp: multi.timestamp,
     },
     llm: {
-      reasoning: llmCache.reasoning,
-      provider: llmCache.provider,
+      reasoning: multi.llmReasoning?.reasoning || llmCache.reasoning,
+      provider: multi.llmReasoning?.provider || llmCache.provider,
       bullets: llmCache.bullets || [],
+      narrative: multi.narrative || { summary: '', lines: [], grounded: false },
+      explanations: multi.explanations || [],
+      grounded: multi.llmReasoning?.grounded ?? false,
     },
     langchain: {
       steps: langchainCache.steps,
       conclusion: langchainCache.conclusion,
       engine: langchainCache.engine,
+      workflow: langchainCache.workflow || 'traffic_data→multi_agent→llm→coordinator',
     },
     rlSignal: rlCache,
     predictiveWarnings,
@@ -697,7 +728,10 @@ app.post('/api/ai/voice', async (req, res) => {
     priorityVehicles: frame.priorityVehicles,
     agent: frame.agent,
     llmReasoning: frame.llm?.reasoning,
+    llm: frame.llm,
+    multiAgent: frame.multiAgent,
     rlSignal: frame.rlSignal,
+    langchain: frame.langchain,
   });
   res.json({ ok: true, query: text, ...answer, speak: true });
 });

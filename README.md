@@ -44,7 +44,7 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 | 4 | Unified platform (nav, CCTV preserved, observability) | Complete | `checkpoint-phase-4-complete` |
 | **5** | **Spatial Intelligence & Voice Operations** | **Complete** | **`checkpoint-phase-5-complete`** |
 | **6A** | **Multi-Agent Expansion + GPS routing restore** | **Complete** | **`checkpoint-phase-6A-complete`** |
-| 6B | LLM + LangChain enhancement | Pending approval | — |
+| **6B** | **LLM Reasoning & LangChain Integration** | **Complete** | **`checkpoint-phase-6B-complete`** |
 | 7 | CI/CD + monitoring, logs dashboard | Planned | — |
 | 8 | Performance optimization | Planned | — |
 
@@ -56,6 +56,16 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 - GPS nearby intelligence on Digital Twin + Command Center
 - Voice entity selection zooms map / globe
 - Report: [`docs/PHASE-5-SPATIAL-VOICE-REPORT.md`](docs/PHASE-5-SPATIAL-VOICE-REPORT.md)
+
+### Phase 6B deliverables (complete)
+
+- LLM Reasoning Agent: `traffic-backend/agents/llm_agent.js` (proposals only — never final authority)
+- Grounded narrative: `traffic-backend/traffic_narrative.js`
+- Coordinator integration: LLM outputs reviewed in `multi_agent_coordinator.js`
+- LangChain workflow: Traffic Data → Multi-Agent → LLM → Coordinator → Final
+- Voice explanation mode: “Why signal / route / congestion?”
+- Extended APIs: `llm.narrative`, `llm.explanations`, `multiAgent.narrative` (additive)
+- Report: [`docs/PHASE-6B-LLM-REPORT.md`](docs/PHASE-6B-LLM-REPORT.md)
 
 ### Phase 6A deliverables (complete)
 
@@ -71,7 +81,8 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 
 ```powershell
 git checkout ui-redesign
-git reset --hard checkpoint-phase-6A-complete  # restore full Phase 6A + routing
+git reset --hard checkpoint-phase-6B-complete  # restore Phase 6B
+git reset --hard checkpoint-phase-6A-complete  # undo Phase 6B
 git reset --hard checkpoint-phase-5-complete   # undo Phase 6A entirely
 git reset --hard checkpoint-phase-4-complete   # back to Phase 4
 ```

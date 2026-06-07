@@ -16,6 +16,7 @@ const cctvMonitoring = require('./agents/cctv_monitoring_agent');
 const infrastructureHealth = require('./agents/infrastructure_health_agent');
 const incidentDetection = require('./agents/incident_detection_agent');
 const policyCompliance = require('./agents/policy_compliance_agent');
+const llmAgent = require('./agents/llm_agent');
 
 const OPERATIONAL_AGENTS = [
   trafficControl,
@@ -36,6 +37,7 @@ const AGENT_IDS = [
   infrastructureHealth.AGENT_ID,
   incidentDetection.AGENT_ID,
   policyCompliance.AGENT_ID,
+  llmAgent.AGENT_ID,
 ];
 
 const agentHealthRegistry = Object.create(null);
@@ -93,13 +95,39 @@ function runOperationalAgents(ctx) {
 }
 
 function flattenProposals(agentResults) {
-  const flat = [];
+  const operational = [];
+  const llmOnly = [];
   agentResults.forEach((r) => {
     (r.proposals || []).forEach((p) => {
-      flat.push({ ...p, _agentId: r.agentId, _agentName: r.agentName });
+      const item = { ...p, _agentId: r.agentId, _agentName: r.agentName };
+      if (r.agentId === llmAgent.AGENT_ID || p.action === 'llm_explanation' || p.action === 'llm_explain_decision') {
+        llmOnly.push(item);
+      } else {
+        operational.push(item);
+      }
     });
   });
-  return flat;
+  return { operational, llmOnly };
+}
+
+function reviewLlmExplanations(llmOnly, recommendations) {
+  return (llmOnly || []).map((p) => {
+    const related = (recommendations || []).find(
+      (r) => r.action === p.metadata?.explainsAction || r.recommendation === p.recommendation
+    );
+    return {
+      explanation: p.recommendation,
+      reasoning: p.reasoning,
+      confidence: p.confidence,
+      agentId: p._agentId,
+      agentName: p._agentName,
+      action: p.action,
+      relatedRecommendation: related ? related.recommendation : null,
+      coordinatorConfidence: related ? related.confidencePercent : null,
+      timestamp: new Date().toISOString(),
+      grounded: true,
+    };
+  });
 }
 
 function applyPolicy(flat, ctx) {
@@ -251,6 +279,7 @@ function countAgents(agentResults) {
     infrastructure_health: 0,
     incident_detection: 0,
     policy_compliance: 0,
+    llm_agent: 0,
   };
 
   agentResults.forEach((r) => {
@@ -260,6 +289,7 @@ function countAgents(agentResults) {
     if (r.agentId === 'emergency_response') counts.emergency = n;
     if (r.agentId === 'congestion_prediction') counts.prediction = n;
     if (r.agentId === 'cctv_monitoring') counts.cctv = n;
+    if (r.agentId === 'llm_agent') counts.llm = n;
   });
 
   return counts;
@@ -280,12 +310,51 @@ function getCoordinationStatus(agentResults, conflictsResolved) {
 function coordinateAgents(ctx) {
   const legacyPrimary = runAgenticDecisions(ctx);
   const agentResults = runOperationalAgents(ctx);
-  const flat = flattenProposals(agentResults);
-  const { filtered, policyResult } = applyPolicy(flat, ctx);
+
+  const { operational: opsFlat } = flattenProposals(agentResults);
+  const llmCtx = {
+    ...ctx,
+    operationalProposals: opsFlat,
+    _agentHealthPreview: Object.values(agentHealthRegistry),
+    llmReasoning: ctx.llmReasoning || {},
+    langchainSteps: ctx.langchainSteps || {},
+  };
+
+  initHealth(llmAgent.AGENT_ID, llmAgent.AGENT_NAME);
+  let llmResult;
+  try {
+    llmResult = llmAgent.run(llmCtx);
+    updateHealth(llmResult);
+    (llmResult.observations || []).forEach((obs) => memory.recordObservation(llmAgent.AGENT_ID, obs));
+    (llmResult.proposals || []).forEach((p) =>
+      memory.recordRecommendation(llmAgent.AGENT_ID, p.recommendation, { action: p.action })
+    );
+  } catch (err) {
+    llmResult = {
+      agentId: llmAgent.AGENT_ID,
+      agentName: llmAgent.AGENT_NAME,
+      proposals: [],
+      observations: [],
+      status: 'error',
+      errors: [err.message || String(err)],
+      executedAt: new Date().toISOString(),
+      narrative: { summary: 'No live data available', lines: [], grounded: false },
+      reasoning: '',
+      provider: 'template',
+    };
+    updateHealth(llmResult);
+  }
+  agentResults.push(llmResult);
+
+  const { operational, llmOnly } = flattenProposals(agentResults);
+  const { filtered, policyResult } = applyPolicy(operational, ctx);
 
   let recommendations = resolveAndAggregate(filtered);
   const { recommendations: resolved, conflictsResolved } = resolveEmergencyConflicts(recommendations);
   recommendations = resolved;
+
+  const explanations = reviewLlmExplanations(llmOnly, recommendations);
+  const narrative = llmResult.narrative || { summary: 'No live data available', lines: [], grounded: false };
 
   recommendations.forEach((r) => {
     r.contributors.forEach((id) =>
@@ -309,6 +378,13 @@ function coordinateAgents(ctx) {
     primary: legacyPrimary,
     timestamp: new Date().toISOString(),
     recommendations,
+    explanations,
+    narrative,
+    llmReasoning: {
+      reasoning: llmResult.reasoning || '',
+      provider: llmResult.provider || 'template',
+      grounded: narrative.grounded,
+    },
     agentHealth,
     coordinationStatus,
     conflictsResolved,

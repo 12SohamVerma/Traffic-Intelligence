@@ -105,6 +105,40 @@
     }).join('');
   }
 
+  function renderNarrative(el, combined) {
+    if (!el) return;
+    var narrative = (combined && combined.llm && combined.llm.narrative) ||
+      (combined && combined.multiAgent && combined.multiAgent.narrative);
+    if (!narrative || !narrative.lines || !narrative.lines.length) {
+      el.innerHTML = '<div class="tms-empty-state">' + EMPTY + '</div>';
+      return;
+    }
+    el.innerHTML =
+      '<div class="tms-ma-narrative">' +
+        narrative.lines.map(function (line) {
+          return '<p class="tms-ma-narrative-line">' + esc(line) + '</p>';
+        }).join('') +
+        (narrative.grounded ? '<span class="tms-ma-narrative-badge">Grounded in live data</span>' : '') +
+      '</div>';
+  }
+
+  function renderExplanations(el, combined) {
+    if (!el) return;
+    var explanations = (combined && combined.llm && combined.llm.explanations) ||
+      (combined && combined.multiAgent && combined.multiAgent.explanations) || [];
+    if (!explanations.length) {
+      el.innerHTML = '<div class="tms-empty-state">' + EMPTY + '</div>';
+      return;
+    }
+    el.innerHTML = explanations.slice(0, 5).map(function (ex) {
+      var pct = ex.coordinatorConfidence != null ? ex.coordinatorConfidence + '%' : '';
+      return '<div class="tms-ma-explain">' +
+        '<div class="tms-ma-explain-text">' + esc(ex.explanation) + '</div>' +
+        '<div class="tms-ma-explain-meta">' + esc(ex.agentName || ex.agentId || 'LLM Agent') +
+          (pct ? ' · Coordinator ' + pct : '') + '</div></div>';
+    }).join('');
+  }
+
   function renderAgentCounts(el, multi) {
     if (!el || !multi || !multi.agents) return;
     var agents = multi.agents;
@@ -120,6 +154,7 @@
       ['Infrastructure', agents.infrastructure_health],
       ['Incident', agents.incident_detection],
       ['Policy', agents.policy_compliance],
+      ['LLM Reasoning', agents.llm_agent || agents.llm],
     ];
     el.innerHTML = display.map(function (pair) {
       return '<div class="tms-ma-count"><span>' + esc(pair[0]) + '</span><strong>' + (pair[1] != null ? pair[1] : '0') + '</strong></div>';
@@ -130,6 +165,8 @@
     if (!combined) return;
     var multi = combined.multiAgent || {};
     renderCoordinationStatus(containers.status, multi);
+    renderNarrative(containers.narrative, combined);
+    renderExplanations(containers.explanations, combined);
     renderAgentCounts(containers.counts, multi);
     renderAgentHealth(containers.health, multi);
     renderRecommendations(containers.recommendations, multi);
@@ -146,10 +183,12 @@
     if (!root) return null;
     root.innerHTML =
       '<div class="tms-ma-dashboard">' +
-        '<div class="tms-ma-grid">' +
+        '<div class="tms-card tms-ma-card tms-ma-narrative-card"><h3>Traffic Summary</h3><div id="maNarrative"></div></div>' +
+        '<div class="tms-ma-grid" style="margin-top:1rem;">' +
           '<div class="tms-card tms-ma-card"><h3>Coordination Status</h3><div id="maCoordStatus"></div></div>' +
           '<div class="tms-card tms-ma-card"><h3>Active Agent Proposals</h3><div id="maAgentCounts" class="tms-ma-counts"></div></div>' +
         '</div>' +
+        '<div class="tms-card tms-ma-card" style="margin-top:1rem;"><h3>LLM Explanations</h3><div id="maExplanations"></div></div>' +
         '<div class="tms-card tms-ma-card" style="margin-top:1rem;"><h3>Coordinated Recommendations</h3><div id="maRecommendations"></div></div>' +
         '<div class="tms-grid tms-grid--2" style="margin-top:1rem;">' +
           '<div class="tms-card tms-ma-card"><h3>Agent Health</h3><div id="maAgentHealth"></div></div>' +
@@ -161,6 +200,8 @@
     return {
       root: root,
       containers: {
+        narrative: document.getElementById('maNarrative'),
+        explanations: document.getElementById('maExplanations'),
         status: document.getElementById('maCoordStatus'),
         counts: document.getElementById('maAgentCounts'),
         health: document.getElementById('maAgentHealth'),
@@ -174,6 +215,8 @@
   global.TMSMultiAgent = {
     renderAll: renderAll,
     mountSection: mountSection,
+    renderNarrative: renderNarrative,
+    renderExplanations: renderExplanations,
     renderRecommendations: renderRecommendations,
     renderAgentHealth: renderAgentHealth,
     renderTraceability: renderTraceability,

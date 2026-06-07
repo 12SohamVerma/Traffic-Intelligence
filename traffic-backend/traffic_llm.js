@@ -36,7 +36,96 @@ function buildPrompt(ctx) {
   if (ctx.predictions?.length) {
     lines.push('Forecasts: rising congestion risk on some corridors.');
   }
+  if (ctx.recommendations?.length) {
+    lines.push('Coordinator recommendations (do not invent beyond this):');
+    ctx.recommendations.slice(0, 4).forEach((r) => {
+      const pct = r.confidencePercent != null ? r.confidencePercent : Math.round((r.confidence || 0) * 100);
+      lines.push(`- ${r.recommendation} (${pct}% — ${(r.contributorNames || r.contributors || []).join(', ')})`);
+    });
+  }
+  if (ctx.narrative?.lines?.length) {
+    lines.push('Grounded narrative:');
+    ctx.narrative.lines.slice(0, 4).forEach((l) => lines.push(`- ${l}`));
+  }
+  if (ctx.routing?.length) {
+    lines.push('Routing suggestions:');
+    ctx.routing.slice(0, 3).forEach((r) => lines.push(`- ${r.name || r.id}: ${r.suggestion}`));
+  }
+  lines.push('Use ONLY the data above. Do not fabricate vehicle counts, routes, or events.');
   return lines.join('\n');
+}
+
+function findRecommendation(recs, pattern) {
+  return (recs || []).find((r) => pattern.test(String(r.action || r.recommendation || '')));
+}
+
+function contributorLine(contributors, agentKey, message) {
+  const hit = (contributors || []).some((c) => String(c).toLowerCase().includes(agentKey));
+  return hit ? message : null;
+}
+
+function explainWhyQuestion(q, state) {
+  const multi = state.multiAgent || {};
+  const recs = multi.recommendations || [];
+  const contributorsOf = (r) => (r && (r.contributorNames || r.contributors)) || [];
+
+  if (/why.*signal|signal.*increas|green.*time|timing|why.*green/.test(q)) {
+    const signal = findRecommendation(recs, /signal|green|timing|duration/i) || recs[0];
+    const parts = [];
+    const contrib = contributorsOf(signal);
+    const tc = contributorLine(contrib, 'traffic', 'Traffic Control Agent detected heavy traffic flow.');
+    const cp = contributorLine(contrib, 'congestion', 'Congestion Prediction Agent forecasted increasing density.');
+    const cp2 = contributorLine(contrib, 'prediction', 'Congestion Prediction Agent forecasted increasing density.');
+    if (tc) parts.push(tc);
+    if (cp || cp2) parts.push(cp || cp2);
+    if (state.rlSignal?.green_seconds) {
+      parts.push(`RL signal model suggests ${state.rlSignal.green_seconds}s green duration.`);
+    }
+    if (signal?.reasoning) parts.push(signal.reasoning);
+    const pct = signal?.confidencePercent ?? (signal ? Math.round((signal.confidence || 0) * 100) : null);
+    if (pct != null) parts.push(`Coordinator confidence: ${pct}%.`);
+    return {
+      intent: 'explain_signal',
+      response: parts.filter(Boolean).join(' ') || state.agent?.recommendation || 'Signal timing follows adaptive policy from live density data.',
+    };
+  }
+
+  if (/why.*route|why is this route|why.*recommended|why.*divert/.test(q)) {
+    const route = findRecommendation(recs, /route|divert|alternate|corridor/i);
+    const parts = [];
+    const contrib = contributorsOf(route);
+    const rg = contributorLine(contrib, 'routing', 'Routing Agent recommended alternate corridor based on congestion data.');
+    if (rg) parts.push(rg);
+    const seg = (state.congestion || []).find((s) => s.suggestion);
+    if (seg) parts.push(`${seg.name || seg.id}: ${seg.suggestion}`);
+    if (route?.reasoning) parts.push(route.reasoning);
+    const pct = route?.confidencePercent ?? (route ? Math.round((route.confidence || 0) * 100) : null);
+    if (pct != null) parts.push(`Coordinator confidence: ${pct}%.`);
+    return {
+      intent: 'explain_route',
+      response: parts.filter(Boolean).join(' ') || 'Route follows OSRM and live congestion overlays from the routing API.',
+    };
+  }
+
+  if (/why.*congestion|why is congestion predicted|why predict|why.*density/.test(q)) {
+    const pred = findRecommendation(recs, /congestion|predict|forecast|density/i);
+    const parts = [];
+    const contrib = contributorsOf(pred);
+    const cp = contributorLine(contrib, 'congestion', 'Congestion Prediction Agent forecasted increasing density.');
+    const cp2 = contributorLine(contrib, 'prediction', 'Congestion Prediction Agent forecasted increasing density.');
+    if (cp || cp2) parts.push(cp || cp2);
+    const top = [...(state.congestion || [])].sort((a, b) => (b.level || 0) - (a.level || 0))[0];
+    if (top) parts.push(`Highest monitored load: ${top.name || top.id} at ${Math.round((top.level || 0) * 100)}%.`);
+    if (pred?.reasoning) parts.push(pred.reasoning);
+    const pct = pred?.confidencePercent ?? (pred ? Math.round((pred.confidence || 0) * 100) : null);
+    if (pct != null) parts.push(`Coordinator confidence: ${pct}%.`);
+    return {
+      intent: 'explain_congestion',
+      response: parts.filter(Boolean).join(' ') || 'Congestion forecast derived from YOLO counts and segment load metrics.',
+    };
+  }
+
+  return null;
 }
 
 function templateReasoning(ctx) {
@@ -158,6 +247,9 @@ async function explainTraffic(ctx = {}) {
  */
 function answerVoiceCommand(text, state = {}) {
   const q = String(text || '').toLowerCase();
+  const why = explainWhyQuestion(q, state);
+  if (why) return why;
+
   const congestion = state.congestion || [];
   const sorted = [...congestion].sort((a, b) => (b.level || 0) - (a.level || 0));
   const top = sorted[0];
@@ -207,6 +299,7 @@ function answerVoiceCommand(text, state = {}) {
 module.exports = {
   explainTraffic,
   answerVoiceCommand,
+  explainWhyQuestion,
   templateReasoning,
   buildPrompt,
 };

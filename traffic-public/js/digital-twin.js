@@ -587,10 +587,20 @@
 
   DigitalTwin.prototype._renderAiPanel = function (combined) {
     if (!combined) {
-      ['aiDecisions', 'aiForecasts', 'aiEmergency', 'aiRoutes'].forEach(function (id) {
+      ['aiNarrative', 'aiDecisions', 'aiForecasts', 'aiEmergency', 'aiRoutes'].forEach(function (id) {
         TMSData.renderHtmlOrEmpty(document.getElementById(id), '');
       });
       return;
+    }
+
+    var narrative = (combined.llm && combined.llm.narrative) ||
+      (combined.multiAgent && combined.multiAgent.narrative);
+    if (narrative && narrative.lines && narrative.lines.length) {
+      TMSData.renderList(document.getElementById('aiNarrative'), narrative.lines, function (line) {
+        return '<div class="tms-intel-item">' + escapeHtml(line) + '</div>';
+      });
+    } else {
+      TMSData.renderHtmlOrEmpty(document.getElementById('aiNarrative'), '');
     }
 
     var coordinated = combined.multiAgent && combined.multiAgent.recommendations;

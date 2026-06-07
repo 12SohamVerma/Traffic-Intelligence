@@ -170,6 +170,10 @@
     <!-- RIGHT PANEL -->
     <aside class="tms-panel-stack tms-animate-right">
       <div class="tms-glass-card">
+        <h3>Traffic Summary</h3>
+        <div class="tms-panel-list" id="panelNarrative"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-glass-card">
         <h3>AI Decisions</h3>
         <div class="tms-panel-list" id="panelDecisions"><div class="tms-empty-state">No live data available</div></div>
       </div>
@@ -253,6 +257,18 @@
     function hideGlobeLoading() {
       var el = document.getElementById('globeLoading');
       if (el) el.classList.add('hidden');
+    }
+
+    function renderNarrative(combined) {
+      var narrative = (combined.llm && combined.llm.narrative) ||
+        (combined.multiAgent && combined.multiAgent.narrative);
+      if (!narrative || !narrative.lines || !narrative.lines.length) {
+        TMSData.renderHtmlOrEmpty(document.getElementById('panelNarrative'), '');
+        return;
+      }
+      TMSData.renderList(document.getElementById('panelNarrative'), narrative.lines, function (line) {
+        return '<div class="tms-panel-item">' + escapeHtml(line) + '</div>';
+      });
     }
 
     function renderDecisions(combined) {
@@ -453,6 +469,7 @@
         if (!res.ok || !res.data) return;
         var combined = res.data;
         renderStats(combined);
+        renderNarrative(combined);
         renderDecisions(combined);
         renderAgents(combined);
         renderWarnings(combined);
