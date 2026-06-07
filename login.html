@@ -3,221 +3,63 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Login — Traffic Management System</title>
-  <!-- Phase 1: Shared design system (visual refresh in Phase 4) -->
+  <title>Sign In — Traffic AI Platform</title>
   <link rel="stylesheet" href="/public/css/theme.css">
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg: #0a0e14;
-      --glass: rgba(22, 27, 34, 0.75);
-      --glass-border: rgba(45, 212, 191, 0.2);
-      --accent: #2dd4bf;
-      --accent-glow: rgba(45, 212, 191, 0.4);
-      --accent-dark: #0d9488;
-      --text: #e6edf3;
-      --text-muted: #8b949e;
-      --red: #f85149;
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: 'Outfit', sans-serif;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 1.5rem;
-      background: var(--bg);
-      color: var(--text);
-      overflow: hidden;
-    }
-    /* Dark theme with green gradient (reference image 2) */
-    .bg-wrap {
-      position: fixed;
-      inset: 0;
-      background: 
-        radial-gradient(ellipse 120% 80% at 70% 20%, rgba(45, 212, 191, 0.12) 0%, transparent 50%),
-        radial-gradient(ellipse 80% 60% at 20% 80%, rgba(13, 148, 136, 0.08) 0%, transparent 50%),
-        var(--bg);
-      z-index: 0;
-    }
-    .grid-bg {
-      position: fixed;
-      inset: 0;
-      background-image:
-        linear-gradient(rgba(45, 212, 191, 0.04) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(45, 212, 191, 0.04) 1px, transparent 1px);
-      background-size: 48px 48px;
-      pointer-events: none;
-      z-index: 0;
-    }
-    /* Glassmorphism card (reference image 3) */
-    .login-card {
-      position: relative;
-      z-index: 1;
-      width: 100%;
-      max-width: 420px;
-      background: var(--glass);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid var(--glass-border);
-      border-radius: 24px;
-      padding: 2.5rem;
-      box-shadow: 
-        0 25px 50px -12px rgba(0, 0, 0, 0.5),
-        0 0 0 1px rgba(255,255,255,0.03),
-        inset 0 1px 0 rgba(255,255,255,0.03);
-    }
-    .logo {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.875rem;
-      margin-bottom: 1.5rem;
-    }
-    .logo-icon {
-      width: 56px;
-      height: 56px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-      border-radius: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.75rem;
-      box-shadow: 0 0 30px var(--accent-glow);
-    }
-    .logo h1 {
-      font-weight: 700;
-      font-size: 1.4rem;
-      letter-spacing: -0.02em;
-      background: linear-gradient(135deg, #fff 0%, var(--text-muted) 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-    .subtitle {
-      text-align: center;
-      font-size: 0.95rem;
-      color: var(--text-muted);
-      margin-bottom: 1.75rem;
-      font-weight: 400;
-    }
-    .form-group { margin-bottom: 1.25rem; }
-    .form-group label {
-      display: block;
-      font-size: 0.875rem;
-      font-weight: 500;
-      color: var(--text-muted);
-      margin-bottom: 0.5rem;
-    }
-    .form-group input {
-      width: 100%;
-      padding: 0.875rem 1rem;
-      background: rgba(10, 14, 20, 0.6);
-      border: 1px solid rgba(45, 212, 191, 0.15);
-      border-radius: 12px;
-      color: var(--text);
-      font-family: inherit;
-      font-size: 1rem;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-    .form-group input:focus {
-      outline: none;
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-glow);
-    }
-    .form-group input::placeholder { color: var(--text-muted); opacity: 0.6; }
-    .btn-login {
-      width: 100%;
-      padding: 0.9rem 1rem;
-      background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-      color: #0a0e14;
-      border: none;
-      border-radius: 12px;
-      font-family: inherit;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.15s, box-shadow 0.2s;
-      margin-top: 0.5rem;
-      box-shadow: 0 4px 20px var(--accent-glow);
-    }
-    .btn-login:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 8px 28px var(--accent-glow);
-    }
-    .btn-login:disabled { opacity: 0.7; cursor: not-allowed; transform: none; }
-    .error-msg {
-      background: rgba(248, 81, 73, 0.15);
-      border: 1px solid rgba(248, 81, 73, 0.3);
-      color: var(--red);
-      padding: 0.65rem 0.875rem;
-      border-radius: 10px;
-      font-size: 0.875rem;
-      margin-bottom: 1rem;
-      display: none;
-    }
-    .error-msg.visible { display: block; }
-    .hint {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      margin-top: 1.25rem;
-      text-align: center;
-    }
-  </style>
+  <link rel="stylesheet" href="/public/css/pages.css">
 </head>
-<body>
-  <div class="bg-wrap"></div>
-  <div class="grid-bg" aria-hidden="true"></div>
-  <div class="login-card">
-    <div class="logo">
-      <div class="logo-icon">🚦</div>
-      <h1>Traffic Management</h1>
+<body class="tms-app tms-bg-gradient tms-login-wrap tms-animate-in">
+  <div class="tms-glass-card tms-login-card tms-animate-scale">
+    <div style="text-align:center;margin-bottom:1.5rem;">
+      <div style="font-size:2.5rem;margin-bottom:0.5rem;">🚦</div>
+      <h1 style="font-size:1.35rem;margin-bottom:0.35rem;">Traffic AI Platform</h1>
+      <p style="color:var(--text-secondary);font-size:0.9rem;">Autonomous Multi-Agent Traffic Management</p>
     </div>
-    <p class="subtitle">Sign in to access the control center</p>
-    <div class="error-msg" id="errorMsg"></div>
+    <div id="errorMsg" class="tms-empty-state" style="display:none;color:var(--danger);background:var(--danger-light);padding:0.65rem;border-radius:var(--radius-sm);margin-bottom:1rem;"></div>
     <form id="loginForm">
-      <div class="form-group">
-        <label for="username">Username</label>
-        <input type="text" id="username" name="username" placeholder="Enter username" autocomplete="username" required>
+      <div style="margin-bottom:1rem;">
+        <label class="tms-label" for="username">Username</label>
+        <input class="tms-input" type="text" id="username" name="username" autocomplete="username" required placeholder="Enter username">
       </div>
-      <div class="form-group">
-        <label for="password">Password</label>
-        <input type="password" id="password" name="password" placeholder="Enter password" autocomplete="current-password" required>
+      <div style="margin-bottom:1.25rem;">
+        <label class="tms-label" for="password">Password</label>
+        <input class="tms-input" type="password" id="password" name="password" autocomplete="current-password" required placeholder="Enter password">
       </div>
-      <button type="submit" class="btn-login" id="btnLogin">Sign in</button>
+      <button type="submit" class="tms-btn tms-btn--primary" id="btnLogin" style="width:100%;padding:0.75rem;">Sign in</button>
     </form>
-    <p class="hint">Demo: admin / admin123</p>
   </div>
   <script>
-    (function() {
-      const API_BASE = window.location.origin;
-      const form = document.getElementById('loginForm');
-      const errorMsg = document.getElementById('errorMsg');
-      const btnLogin = document.getElementById('btnLogin');
-      function showError(msg) { errorMsg.textContent = msg || 'Invalid username or password.'; errorMsg.classList.add('visible'); }
-      function hideError() { errorMsg.classList.remove('visible'); }
-      form.addEventListener('submit', async function(e) {
-        e.preventDefault();
-        hideError();
-        const username = document.getElementById('username').value.trim();
-        const password = document.getElementById('password').value;
-        if (!username || !password) { showError('Please enter username and password.'); return; }
-        btnLogin.disabled = true;
-        btnLogin.textContent = 'Signing in…';
-        try {
-          const res = await fetch(API_BASE + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }), credentials: 'include' });
-          const data = await res.json().catch(() => ({}));
-          if (res.ok && data.ok) { window.location.href = data.redirect || '/traffic-dashboard.html'; return; }
+  (function () {
+    var form = document.getElementById('loginForm');
+    var errorMsg = document.getElementById('errorMsg');
+    var btnLogin = document.getElementById('btnLogin');
+    function showError(msg) {
+      errorMsg.textContent = msg || 'Invalid username or password.';
+      errorMsg.style.display = 'block';
+    }
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      errorMsg.style.display = 'none';
+      var username = document.getElementById('username').value.trim();
+      var password = document.getElementById('password').value;
+      if (!username || !password) { showError('Please enter username and password.'); return; }
+      btnLogin.disabled = true;
+      btnLogin.textContent = 'Signing in…';
+      fetch(window.location.origin + '/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username, password: password }),
+        credentials: 'include',
+      }).then(function (res) { return res.json().catch(function () { return {}; }); })
+        .then(function (data) {
+          if (data.ok) { window.location.href = data.redirect || '/traffic-digital-twin.html'; return; }
           showError(data.message || 'Login failed.');
-        } catch (err) { showError('Network error. Is the backend running?'); }
-        finally { btnLogin.disabled = false; btnLogin.textContent = 'Sign in'; }
-      });
-    })();
+        })
+        .catch(function () { showError('Network error. Is the backend running?'); })
+        .finally(function () { btnLogin.disabled = false; btnLogin.textContent = 'Sign in'; });
+    });
+  })();
   </script>
 </body>
 </html>

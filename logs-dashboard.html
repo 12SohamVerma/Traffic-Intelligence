@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Logs — Traffic AI Platform</title>
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/animations.css">
+  <link rel="stylesheet" href="/public/css/pages.css">
+</head>
+<body class="tms-app tms-platform tms-bg-gradient">
+  <div id="tmsNavRoot"></div>
+  <div id="tmsObsRoot"></div>
+  <main class="tms-main tms-animate-in">
+    <div class="tms-page-header">
+      <h1 class="tms-page-title">Observability Logs</h1>
+      <p class="tms-page-desc">Centralized monitoring dashboard — full log pipeline ships in Phase 7.</p>
+    </div>
+    <div class="tms-card">
+      <h3>Event Stream</h3>
+      <div id="logsStream" class="tms-empty-state tms-empty-state--center" style="padding:2rem;">No live data available</div>
+    </div>
+  </main>
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/observability-widget.js"></script>
+  <script>
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'logs' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+    TMSObservability.mount('#tmsObsRoot');
+  </script>
+</body>
+</html>
