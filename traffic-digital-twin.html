@@ -215,6 +215,32 @@
       .tms-twin-sidebar--right { border-left: none; border-top: 1px solid var(--border); max-height: 220px; }
       #cameraDetailPanel { left: 0; right: 0; }
     }
+    .tms-voice-ops { font-size: 0.8rem; }
+    .tms-voice-examples { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.5rem; }
+    .tms-voice-chip {
+      font-size: 0.68rem; padding: 0.25rem 0.45rem; border: 1px solid var(--border);
+      background: var(--card); border-radius: 999px; cursor: pointer; font-family: inherit; color: var(--text-secondary);
+    }
+    .tms-voice-chip:hover { border-color: var(--primary); color: var(--primary); }
+    .tms-voice-input-row { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+    .tms-voice-input { flex: 1; min-width: 120px; font-size: 0.78rem; }
+    .tms-voice-response { margin-top: 0.5rem; font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap; color: var(--success); }
+    .tms-voice-response--empty { color: var(--text-secondary); }
+    .tms-voice-entity {
+      display: block; width: 100%; text-align: left; margin-top: 0.35rem; padding: 0.4rem 0.5rem;
+      border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card);
+      cursor: pointer; font-family: inherit; font-size: 0.75rem;
+    }
+    .tms-voice-entity__type { text-transform: uppercase; font-size: 0.62rem; color: var(--primary); margin-right: 0.35rem; }
+    .tms-nearby-row {
+      display: flex; justify-content: space-between; width: 100%; padding: 0.4rem 0;
+      border: none; border-bottom: 1px solid var(--border-light); background: none;
+      cursor: pointer; font-family: inherit; font-size: 0.78rem; text-align: left;
+    }
+    .tms-nearby-row:hover { color: var(--primary); }
+    .tms-spatial-stat { display: flex; justify-content: space-between; font-size: 0.78rem; padding: 0.3rem 0; }
+    .tms-spatial-cell { font-size: 0.72rem; padding: 0.35rem 0; border-bottom: 1px solid var(--border-light); }
+    .tms-spatial-cell code { display: block; font-size: 0.65rem; color: var(--text-secondary); }
   </style>
 </head>
 <body class="tms-app tms-twin-shell">
@@ -241,6 +267,22 @@
           <input type="range" id="timelineScrub" class="tms-timeline-scrub" min="0" max="100" value="100" disabled>
           <div class="tms-timeline-info" id="timelineInfo">Collecting history…</div>
           <button type="button" class="tms-btn tms-btn--secondary" id="timelinePlay" style="width:100%;margin-top:0.5rem;font-size:0.75rem;">Play</button>
+        </div>
+
+        <div class="tms-timeline-block">
+          <h2 style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-secondary);">Voice Operations</h2>
+          <div id="voiceOpsRoot"></div>
+        </div>
+
+        <div class="tms-timeline-block">
+          <h2 style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-secondary);">Nearby Intelligence</h2>
+          <div id="nearbyIntelPanel"><div class="tms-empty-state">Acquiring GPS…</div></div>
+        </div>
+
+        <div class="tms-timeline-block">
+          <h2 style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-secondary);">S2 Spatial Intelligence</h2>
+          <div id="spatialStatsPanel"></div>
+          <div id="spatialCellList" style="margin-top:0.5rem;"></div>
         </div>
 
         <div class="tms-timeline-block">
@@ -308,6 +350,8 @@
   <script src="/public/js/nav.js"></script>
   <script src="/public/js/observability-widget.js"></script>
   <script src="/public/js/s2-spatial.js"></script>
+  <script src="/public/js/spatial-intelligence.js"></script>
+  <script src="/public/js/voice-operations.js"></script>
   <script src="/public/js/digital-twin.js"></script>
   <script>
   (function () {
@@ -318,6 +362,9 @@
     var twinApp = null;
     TMSDigitalTwin.init().then(function (app) {
       twinApp = app;
+      TMSVoiceOps.mount('#voiceOpsRoot', {
+        onEntitySelect: function (ent) { app.zoomToEntity(ent); },
+      });
     }).catch(function (err) {
       console.error('Digital Twin init failed:', err);
     });

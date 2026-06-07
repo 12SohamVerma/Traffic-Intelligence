@@ -60,18 +60,36 @@
     }
   }
 
+  function finalizeCell(c) {
+    var maxLevel = c.congestionLevels.length
+      ? Math.max.apply(null, c.congestionLevels)
+      : null;
+    var label = maxLevel == null ? 'unknown' : maxLevel >= 0.7 ? 'high' : maxLevel >= 0.45 ? 'medium' : 'low';
+    var population = (c.cameraCount || 0) + (c.emergencyCount || 0);
+    return {
+      cellId: c.cellId,
+      corners: c.corners,
+      center: c.center,
+      cameraCount: c.cameraCount,
+      cameraIds: c.cameraIds,
+      emergencyCount: c.emergencyCount || 0,
+      cellPopulation: population,
+      congestionLevel: maxLevel,
+      congestionLabel: label,
+      congestionDensity: maxLevel != null ? Math.round(maxLevel * 100) : null,
+    };
+  }
+
   /**
-   * Build S2 cell aggregates from cameras + congestion segments.
-   * @returns {Promise<Array<{cellId,corners,center,cameraCount,cameraIds,congestionLevel,congestionLabel}>>}
+   * Build S2 cell aggregates from cameras + congestion + optional emergencies.
+   * Only aggregates supplied entities — never generates a global grid.
    */
-  function buildCellOverlay(cameras, congestionSegments, level) {
+  function buildCellOverlay(cameras, congestionSegments, level, emergencies) {
     return loadS2Library().then(function () {
       var cellMap = Object.create(null);
 
-      (cameras || []).forEach(function (cam) {
-        if (cam.lat == null || cam.lng == null) return;
-        var cellId = latLngToCellId(cam.lat, cam.lng, level);
-        if (!cellId) return;
+      function ensureCell(cellId) {
+        if (!cellId) return null;
         if (!cellMap[cellId]) {
           cellMap[cellId] = {
             cellId: cellId,
@@ -79,37 +97,39 @@
             center: cellIdToCenter(cellId),
             cameraCount: 0,
             cameraIds: [],
+            emergencyCount: 0,
             congestionLevels: [],
           };
         }
-        cellMap[cellId].cameraCount++;
-        cellMap[cellId].cameraIds.push(cam.id);
+        return cellMap[cellId];
+      }
+
+      (cameras || []).forEach(function (cam) {
+        if (cam.lat == null || cam.lng == null) return;
+        var cell = ensureCell(latLngToCellId(cam.lat, cam.lng, level));
+        if (!cell) return;
+        cell.cameraCount++;
+        cell.cameraIds.push(cam.id);
       });
 
       (congestionSegments || []).forEach(function (seg) {
         if (seg.lat1 == null || seg.lng1 == null) return;
         var midLat = (Number(seg.lat1) + Number(seg.lat2 || seg.lat1)) / 2;
         var midLng = (Number(seg.lng1) + Number(seg.lng2 || seg.lng1)) / 2;
-        var cellId = latLngToCellId(midLat, midLng, level);
-        if (!cellId || !cellMap[cellId]) return;
-        cellMap[cellId].congestionLevels.push(Number(seg.level) || 0);
+        var cell = ensureCell(latLngToCellId(midLat, midLng, level));
+        if (!cell) return;
+        cell.congestionLevels.push(Number(seg.level) || 0);
+      });
+
+      (emergencies || []).forEach(function (v) {
+        if (v.lat == null) return;
+        var cell = ensureCell(latLngToCellId(v.lat, v.lng, level));
+        if (!cell) return;
+        cell.emergencyCount++;
       });
 
       return Object.keys(cellMap).map(function (id) {
-        var c = cellMap[id];
-        var maxLevel = c.congestionLevels.length
-          ? Math.max.apply(null, c.congestionLevels)
-          : null;
-        var label = maxLevel == null ? 'unknown' : maxLevel >= 0.7 ? 'high' : maxLevel >= 0.45 ? 'medium' : 'low';
-        return {
-          cellId: c.cellId,
-          corners: c.corners,
-          center: c.center,
-          cameraCount: c.cameraCount,
-          cameraIds: c.cameraIds,
-          congestionLevel: maxLevel,
-          congestionLabel: label,
-        };
+        return finalizeCell(cellMap[id]);
       });
     });
   }

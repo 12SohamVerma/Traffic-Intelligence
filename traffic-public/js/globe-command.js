@@ -187,6 +187,16 @@
     }
   }
 
+  function focusPoint(lat, lng, altitude) {
+    if (!globeInstance || lat == null || lng == null) return;
+    currentView = 'local';
+    globeInstance.pointOfView({
+      lat: Number(lat),
+      lng: Number(lng),
+      altitude: altitude == null ? 0.12 : altitude,
+    }, 1200);
+  }
+
   function destroyGlobe() {
     globeInstance = null;
     cameraCluster = null;
@@ -198,6 +208,7 @@
     updateGlobeData: updateGlobeData,
     setView: setView,
     focusCameraCluster: focusCameraCluster,
+    focusPoint: focusPoint,
     destroyGlobe: destroyGlobe,
     computeClusterCenter: computeClusterCenter,
   };

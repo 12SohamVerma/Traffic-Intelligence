@@ -91,6 +91,18 @@
     .tms-chart-wrap canvas { width: 100%; height: 100%; display: block; }
     .tms-health-wrap { display: flex; align-items: center; gap: 1rem; margin-top: 0.5rem; }
     .tms-health-wrap canvas { width: 64px; height: 64px; }
+    .tms-voice-ops { font-size: 0.8rem; }
+    .tms-voice-examples { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.5rem; }
+    .tms-voice-chip { font-size: 0.68rem; padding: 0.25rem 0.45rem; border: 1px solid var(--border); background: var(--card); border-radius: 999px; cursor: pointer; font-family: inherit; }
+    .tms-voice-input-row { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.35rem; }
+    .tms-voice-input { flex: 1; min-width: 100px; font-size: 0.75rem; }
+    .tms-voice-response { margin-top: 0.5rem; font-size: 0.75rem; white-space: pre-wrap; line-height: 1.4; color: var(--success); }
+    .tms-voice-response--empty { color: var(--text-secondary); }
+    .tms-voice-entity { display: block; width: 100%; text-align: left; margin-top: 0.35rem; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); cursor: pointer; font-size: 0.72rem; font-family: inherit; }
+    .tms-voice-entity__type { font-size: 0.6rem; color: var(--primary); text-transform: uppercase; margin-right: 0.25rem; }
+    .tms-nearby-row { display: flex; justify-content: space-between; width: 100%; padding: 0.35rem 0; border: none; border-bottom: 1px solid var(--border-light); background: none; cursor: pointer; font-family: inherit; font-size: 0.78rem; text-align: left; }
+    .tms-spatial-stat { display: flex; justify-content: space-between; font-size: 0.78rem; padding: 0.25rem 0; }
+    .tms-spatial-cell { font-size: 0.7rem; padding: 0.3rem 0; border-bottom: 1px solid var(--border-light); }
     @media (max-width: 1200px) {
       .tms-command-body {
         grid-template-columns: 1fr 1fr;
@@ -129,6 +141,15 @@
         <span class="tms-stat-label">AI Confidence</span>
         <span class="tms-stat-value tms-stat-value--success tms-counter" id="statConfidence">—</span>
       </div>
+      <div class="tms-glass-card">
+        <h3>Voice Operations</h3>
+        <div id="voiceOpsRoot"></div>
+      </div>
+      <div class="tms-glass-card">
+        <h3>S2 Spatial Intelligence</h3>
+        <div id="spatialStatsPanel"><div class="tms-empty-state">Loading…</div></div>
+        <div id="spatialCellList" style="margin-top:0.5rem;"></div>
+      </div>
     </aside>
 
     <!-- CENTER GLOBE -->
@@ -159,6 +180,10 @@
       <div class="tms-glass-card">
         <h3>Predictive Warnings</h3>
         <div class="tms-panel-list" id="panelWarnings"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-glass-card">
+        <h3>Nearby Intelligence</h3>
+        <div id="nearbyIntelPanel"><div class="tms-empty-state">Acquiring GPS…</div></div>
       </div>
       <div class="tms-glass-card">
         <h3>RL Signal</h3>
@@ -202,6 +227,9 @@
   <script src="/public/js/observability-widget.js"></script>
   <!-- Phase 2 — lazy globe loaded by globe-command.js -->
   <script src="/public/js/charts.js"></script>
+  <script src="/public/js/s2-spatial.js"></script>
+  <script src="/public/js/spatial-intelligence.js"></script>
+  <script src="/public/js/voice-operations.js"></script>
   <script src="/public/js/globe-command.js"></script>
 
   <script>
@@ -336,8 +364,81 @@
       });
     }
 
+    function formatDist(km) {
+      if (km == null) return '—';
+      if (km < 1) return Math.round(km * 1000) + ' m';
+      return km.toFixed(1) + ' km';
+    }
+
+    function renderNearbyPanel() {
+      var el = document.getElementById('nearbyIntelPanel');
+      if (!el || !window.TMSSpatial) return;
+      TMSSpatial.acquireGps({ timeout: 6000 }).catch(function () {
+        return TMSSpatial.getState().gps;
+      }).then(function (gps) {
+        if (!gps) {
+          el.innerHTML = '<div class="tms-empty-state">Enable GPS for nearby intelligence</div>';
+          return;
+        }
+        var intel = TMSSpatial.getNearbyIntelligence(gps);
+        if (!intel) { el.innerHTML = '<div class="tms-empty-state">No live data available</div>'; return; }
+        var rows = [];
+        function row(label, item) {
+          if (!item) return;
+          rows.push('<button type="button" class="tms-nearby-row" data-lat="' + item.lat + '" data-lng="' + item.lng + '">' +
+            '<span>' + escapeHtml(label) + ': ' + escapeHtml(item.label || item.id) + '</span>' +
+            '<span class="tms-mono">' + formatDist(item.distanceKm) + '</span></button>');
+        }
+        row('Camera', intel.nearestCamera);
+        row('Congestion', intel.nearestCongestion);
+        row('Emergency', intel.nearestEmergency);
+        row('Junction', intel.nearestJunction);
+        el.innerHTML = rows.length ? rows.join('') : '<div class="tms-empty-state">No live data available</div>';
+        el.querySelectorAll('.tms-nearby-row').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            TMSGlobe.focusPoint(Number(btn.dataset.lat), Number(btn.dataset.lng));
+          });
+        });
+      });
+    }
+
+    function renderSpatialPanels() {
+      var statsEl = document.getElementById('spatialStatsPanel');
+      var listEl = document.getElementById('spatialCellList');
+      if (!statsEl || !window.TMSSpatial) return;
+      var center = TMSGlobe.computeClusterCenter(camerasCache);
+      if (!center) {
+        statsEl.innerHTML = '<div class="tms-empty-state">No live data available</div>';
+        if (listEl) listEl.innerHTML = '';
+        return;
+      }
+      var bounds = TMSSpatial.boundsAroundPoint(center.lat, center.lng, 8);
+      var clusters = TMSSpatial.buildClusters(bounds);
+      TMSSpatial.buildVisibleRegionCells(bounds, TMSS2.DEFAULT_LEVEL).then(function (cells) {
+        statsEl.innerHTML =
+          '<div class="tms-spatial-stat"><span>Camera clusters</span><strong>' + clusters.cameras.length + '</strong></div>' +
+          '<div class="tms-spatial-stat"><span>Congestion clusters</span><strong>' + clusters.congestion.length + '</strong></div>' +
+          '<div class="tms-spatial-stat"><span>Emergency clusters</span><strong>' + clusters.emergencies.length + '</strong></div>' +
+          '<div class="tms-spatial-stat"><span>S2 cells (local)</span><strong>' + cells.length + '</strong></div>';
+        if (listEl) {
+          listEl.innerHTML = cells.slice(0, 6).map(function (c) {
+            return '<div class="tms-spatial-cell"><code>' + escapeHtml(String(c.cellId).slice(0, 18)) + '…</code>' +
+              'pop ' + (c.cellPopulation != null ? c.cellPopulation : c.cameraCount) +
+              ' · cam ' + c.cameraCount +
+              (c.congestionDensity != null ? ' · ' + c.congestionDensity + '%' : '') + '</div>';
+          }).join('') || '<div class="tms-empty-state">No S2 cells in region</div>';
+        }
+      }).catch(function () {
+        statsEl.innerHTML = '<div class="tms-empty-state">S2 unavailable</div>';
+      });
+    }
+
     function refreshCombined() {
-      return TMSApi.ai.combined().then(function (res) {
+      return Promise.all([
+        TMSApi.ai.combined(),
+        window.TMSSpatial ? TMSSpatial.refresh({ probeHealth: false }) : Promise.resolve(),
+      ]).then(function (results) {
+        var res = results[0];
         if (!res.ok || !res.data) return;
         var combined = res.data;
         renderStats(combined);
@@ -346,6 +447,8 @@
         renderWarnings(combined);
         renderRl(combined);
         renderRoutes(combined);
+        renderNearbyPanel();
+        renderSpatialPanels();
         TMSGlobe.updateGlobeData({ cameras: camerasCache, combined: combined });
 
         var camCount = camerasCache.length;
@@ -396,6 +499,12 @@
     function init() {
       bindViewControls();
       refreshHealth();
+
+      TMSVoiceOps.mount('#voiceOpsRoot', {
+        onEntitySelect: function (ent) {
+          if (ent && ent.lat != null) TMSGlobe.focusPoint(ent.lat, ent.lng);
+        },
+      });
 
       loadCameras().then(function () {
         return TMSGlobe.initGlobe('#globeContainer', {

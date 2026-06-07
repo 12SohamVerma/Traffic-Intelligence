@@ -1,0 +1,392 @@
+/**
+ * Voice Operations Center (Phase 5)
+ * Speech-to-text + spatial intents via TMSSpatial and existing APIs only.
+ */
+(function (global) {
+  'use strict';
+
+  var EMPTY = 'No live data available';
+
+  var INTENTS = [
+    { id: 'whereami', pattern: /\b(where am i|my location|current location|what is my location)\b/i },
+    { id: 'cameras_near', pattern: /\b(nearest camera|nearest cameras|show nearest cameras|cameras near me|camera near me)\b/i },
+    { id: 'congestion_near', pattern: /\b(nearby congestion|congestion near me|show nearby congestion|nearest congestion)\b/i },
+    { id: 'emergency_near', pattern: /\b(nearest emergency|emergency near me|show nearest emergency|emergency event near me)\b/i },
+    { id: 'camera_status', pattern: /\b(camera status|show camera status|cctv status|are cameras online)\b/i },
+    { id: 'ai_recommendations', pattern: /\b(ai recommendations|show ai recommendations|recommendations|what should i do)\b/i },
+    { id: 'nearby_intel', pattern: /\b(nearby intelligence|what is near me|near me summary|nearest junction)\b/i },
+  ];
+
+  var EXAMPLES = [
+    'Where am I?',
+    'Cameras near me',
+    'Congestion near me',
+    'Emergency near me',
+    'Show camera status',
+    'Show AI recommendations',
+  ];
+
+  function normalize(text) {
+    return String(text || '').trim().toLowerCase();
+  }
+
+  function matchIntent(text) {
+    var n = normalize(text);
+    for (var i = 0; i < INTENTS.length; i++) {
+      if (INTENTS[i].pattern.test(n)) return INTENTS[i].id;
+    }
+    return null;
+  }
+
+  function formatKm(km) {
+    if (km == null || isNaN(km)) return '';
+    if (km < 1) return Math.round(km * 1000) + ' m';
+    return km.toFixed(1) + ' km';
+  }
+
+  function needsGps(intentId) {
+    return intentId && intentId !== 'camera_status' && intentId !== 'ai_recommendations';
+  }
+
+  function handleWhereAmI(gps) {
+    if (!gps) return { text: 'GPS unavailable. Enable location permissions.', empty: true, entities: [] };
+    var text = 'You are at ' + gps.lat.toFixed(5) + ', ' + gps.lng.toFixed(5);
+    if (gps.accuracy != null) text += ' (±' + Math.round(gps.accuracy) + ' m)';
+    return global.TMSS2 && TMSS2.latLngToCellId
+      ? TMSS2.latLngToCellId(gps.lat, gps.lng, TMSS2.DEFAULT_LEVEL).then(function (cellId) {
+          if (cellId) text += '. S2 cell: ' + cellId;
+          return {
+            text: text,
+            speak: text,
+            entities: [{ type: 'gps', id: 'user', lat: gps.lat, lng: gps.lng, label: 'Your location' }],
+            intent: 'whereami',
+          };
+        }).catch(function () {
+          return { text: text, speak: text, entities: [{ type: 'gps', id: 'user', lat: gps.lat, lng: gps.lng, label: 'Your location' }], intent: 'whereami' };
+        })
+      : Promise.resolve({
+          text: text,
+          speak: text,
+          entities: [{ type: 'gps', id: 'user', lat: gps.lat, lng: gps.lng, label: 'Your location' }],
+          intent: 'whereami',
+        });
+  }
+
+  function handleCamerasNear(gps) {
+    var list = TMSSpatial.getCamerasNear(gps, 5, 50);
+    if (!list.length) return { text: EMPTY, empty: true, entities: [], intent: 'cameras_near' };
+    var lines = list.map(function (r, i) {
+      return (i + 1) + '. ' + (r.label || r.id) + ' — ' + formatKm(r.distanceKm);
+    });
+    return {
+      text: 'Nearest cameras:\n' + lines.join('\n'),
+      speak: 'Nearest camera is ' + (list[0].label || list[0].id) + ' at ' + formatKm(list[0].distanceKm),
+      entities: list.map(TMSSpatial.entityFromCamera),
+      intent: 'cameras_near',
+    };
+  }
+
+  function handleCongestionNear(gps) {
+    var list = TMSSpatial.getCongestionNear(gps, 5, 50);
+    if (!list.length) return { text: EMPTY, empty: true, entities: [], intent: 'congestion_near' };
+    var lines = list.map(function (r, i) {
+      var pct = r.level != null ? Math.round(Number(r.level) * 100) + '%' : 'unknown load';
+      return (i + 1) + '. ' + (r.label || r.id) + ' — ' + pct + ', ' + formatKm(r.distanceKm);
+    });
+    return {
+      text: 'Nearby congestion:\n' + lines.join('\n'),
+      speak: 'Nearest congestion zone is ' + (list[0].label || list[0].id) + ' at ' + formatKm(list[0].distanceKm),
+      entities: list.map(TMSSpatial.entityFromCongestion),
+      intent: 'congestion_near',
+    };
+  }
+
+  function handleEmergencyNear(gps) {
+    var list = TMSSpatial.getEmergenciesNear(gps, 5, 50);
+    if (!list.length) return { text: EMPTY, empty: true, entities: [], intent: 'emergency_near' };
+    var lines = list.map(function (r, i) {
+      return (i + 1) + '. ' + (r.label || r.id) + ' — ' + formatKm(r.distanceKm);
+    });
+    return {
+      text: 'Nearest emergencies:\n' + lines.join('\n'),
+      speak: 'Nearest emergency is ' + (list[0].label || list[0].id) + ' at ' + formatKm(list[0].distanceKm),
+      entities: list.map(TMSSpatial.entityFromEmergency),
+      intent: 'emergency_near',
+    };
+  }
+
+  function handleCameraStatus() {
+    var st = TMSSpatial.getState();
+    if (!st.cameras.length) return { text: EMPTY, empty: true, entities: [], intent: 'camera_status' };
+    var lines = st.cameras.map(function (cam) {
+      var health = st.cameraHealth[cam.id] || 'unknown';
+      return (cam.name || cam.id) + ': ' + health;
+    });
+    var online = st.cameras.filter(function (c) { return st.cameraHealth[c.id] === 'online'; }).length;
+    return {
+      text: 'Camera status (' + online + '/' + st.cameras.length + ' online):\n' + lines.join('\n'),
+      speak: online + ' of ' + st.cameras.length + ' cameras online',
+      entities: st.cameras.map(function (cam) {
+        return TMSSpatial.entityFromCamera({
+          lat: Number(cam.lat),
+          lng: Number(cam.lng),
+          label: cam.name,
+          id: cam.id,
+          item: cam,
+        });
+      }),
+      intent: 'camera_status',
+    };
+  }
+
+  function handleAiRecommendations() {
+    var combined = TMSSpatial.getState().combined;
+    if (!combined) return { text: EMPTY, empty: true, entities: [], intent: 'ai_recommendations' };
+    var recs = [];
+    (combined.panel || []).forEach(function (t) { if (t) recs.push(String(t)); });
+    (combined.decisions || []).forEach(function (d) {
+      if (d && (d.recommendation || d.decision)) recs.push(String(d.recommendation || d.decision));
+    });
+    (combined.congestion || []).forEach(function (s) {
+      if (s && s.suggestion) recs.push((s.name || s.id) + ': ' + s.suggestion);
+    });
+    recs = recs.filter(Boolean);
+    if (!recs.length) return { text: EMPTY, empty: true, entities: [], intent: 'ai_recommendations' };
+    var routeEntities = (combined.congestion || []).filter(function (s) { return s.suggestion && s.lat1 != null; })
+      .map(function (s) {
+        var mid = TMSSpatial.segMidpoint(s);
+        return TMSSpatial.entityFromCongestion({
+          lat: mid.lat,
+          lng: mid.lng,
+          label: s.name || s.id,
+          id: s.id,
+          level: s.level,
+        });
+      });
+    return {
+      text: 'AI recommendations:\n' + recs.map(function (r, i) { return (i + 1) + '. ' + r; }).join('\n'),
+      speak: recs[0],
+      entities: routeEntities,
+      intent: 'ai_recommendations',
+    };
+  }
+
+  function handleNearbyIntel(gps) {
+    var intel = TMSSpatial.getNearbyIntelligence(gps);
+    if (!intel) return { text: 'GPS unavailable.', empty: true, entities: [], intent: 'nearby_intel' };
+    var parts = [];
+    var entities = [{ type: 'gps', id: 'user', lat: gps.lat, lng: gps.lng, label: 'Your location' }];
+    if (intel.nearestCamera) {
+      parts.push('Camera: ' + (intel.nearestCamera.label || intel.nearestCamera.id) + ' (' + formatKm(intel.nearestCamera.distanceKm) + ')');
+      entities.push(TMSSpatial.entityFromCamera(intel.nearestCamera));
+    }
+    if (intel.nearestCongestion) {
+      parts.push('Congestion: ' + (intel.nearestCongestion.label || intel.nearestCongestion.id) + ' (' + formatKm(intel.nearestCongestion.distanceKm) + ')');
+      entities.push(TMSSpatial.entityFromCongestion(intel.nearestCongestion));
+    }
+    if (intel.nearestEmergency) {
+      parts.push('Emergency: ' + (intel.nearestEmergency.label || intel.nearestEmergency.id) + ' (' + formatKm(intel.nearestEmergency.distanceKm) + ')');
+      entities.push(TMSSpatial.entityFromEmergency(intel.nearestEmergency));
+    }
+    if (intel.nearestJunction) {
+      parts.push('Junction: ' + (intel.nearestJunction.label || intel.nearestJunction.id) + ' (' + formatKm(intel.nearestJunction.distanceKm) + ')');
+      entities.push(TMSSpatial.entityFromJunction(intel.nearestJunction));
+    }
+    if (parts.length <= 1) return { text: EMPTY, empty: true, entities: entities, intent: 'nearby_intel' };
+    return {
+      text: 'Nearby intelligence:\n' + parts.join('\n'),
+      speak: parts.join('. '),
+      entities: entities,
+      intent: 'nearby_intel',
+    };
+  }
+
+  function dispatchIntent(intentId, gps) {
+    switch (intentId) {
+      case 'whereami': return handleWhereAmI(gps);
+      case 'cameras_near': return handleCamerasNear(gps);
+      case 'congestion_near': return handleCongestionNear(gps);
+      case 'emergency_near': return handleEmergencyNear(gps);
+      case 'camera_status': return Promise.resolve(handleCameraStatus());
+      case 'ai_recommendations': return Promise.resolve(handleAiRecommendations());
+      case 'nearby_intel': return Promise.resolve(handleNearbyIntel(gps));
+      default: return Promise.resolve(null);
+    }
+  }
+
+  /**
+   * Process voice/text command using spatial service + APIs.
+   * Falls back to /api/ai/voice for unmatched queries.
+   */
+  function processCommand(text, options) {
+    options = options || {};
+    if (!text || !String(text).trim()) {
+      return Promise.resolve({ text: 'Please enter a command.', empty: true, entities: [] });
+    }
+
+    var intentId = matchIntent(text);
+    var refreshOpts = { probeHealth: intentId === 'camera_status' };
+
+    return TMSSpatial.refresh(refreshOpts).then(function () {
+      var gpsPromise = needsGps(intentId)
+        ? TMSSpatial.acquireGps({ timeout: 8000 }).catch(function () { return TMSSpatial.getState().gps; })
+        : Promise.resolve(TMSSpatial.getState().gps);
+
+      return gpsPromise.then(function (gps) {
+        if (intentId) {
+          if (needsGps(intentId) && !gps) {
+            return { text: 'GPS unavailable. Enable location to use geospatial commands.', empty: true, entities: [] };
+          }
+          return Promise.resolve(dispatchIntent(intentId, gps)).then(function (result) {
+            if (result && result.then) return result;
+            return result;
+          });
+        }
+
+        if (global.TMSApi && TMSApi.ai && TMSApi.ai.voice) {
+          return TMSApi.ai.voice(text).then(function (res) {
+            var response = (res.data && res.data.response) || EMPTY;
+            return {
+              text: response,
+              speak: response,
+              entities: [],
+              empty: response === EMPTY,
+              fallback: true,
+            };
+          }).catch(function () {
+            return { text: 'Voice service unavailable.', empty: true, entities: [] };
+          });
+        }
+        return { text: EMPTY, empty: true, entities: [] };
+      });
+    });
+  }
+
+  function speak(text) {
+    if (!text || !global.speechSynthesis) return;
+    global.speechSynthesis.cancel();
+    global.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+
+  function startListening(inputEl, onTranscript) {
+    var SR = global.SpeechRecognition || global.webkitSpeechRecognition;
+    if (!SR) return Promise.reject(new Error('Speech recognition not supported'));
+    return new Promise(function (resolve, reject) {
+      var rec = new SR();
+      rec.lang = 'en-IN';
+      rec.interimResults = false;
+      rec.onresult = function (e) {
+        var t = e.results[0][0].transcript.trim();
+        if (inputEl) inputEl.value = t;
+        if (onTranscript) onTranscript(t);
+        resolve(t);
+      };
+      rec.onerror = function (err) { reject(err.error || new Error('Speech recognition failed')); };
+      rec.start();
+    });
+  }
+
+  function renderEntityList(container, entities, onSelect) {
+    if (!container) return;
+    if (!entities || !entities.length) {
+      container.innerHTML = '<div class="tms-empty-state">' + EMPTY + '</div>';
+      return;
+    }
+    container.innerHTML = entities.map(function (ent, idx) {
+      var dist = ent.distanceKm != null ? ' · ' + formatKm(ent.distanceKm) : '';
+      return '<button type="button" class="tms-voice-entity" data-idx="' + idx + '">' +
+        '<span class="tms-voice-entity__type">' + escapeHtml(ent.type) + '</span>' +
+        escapeHtml(ent.label || ent.id || 'Entity') + dist + '</button>';
+    }).join('');
+    container.querySelectorAll('.tms-voice-entity').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var ent = entities[parseInt(btn.dataset.idx, 10)];
+        if (ent && onSelect) onSelect(ent);
+      });
+    });
+  }
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  /**
+   * Mount Voice Operations UI into container.
+   * options: { onResult, onEntitySelect, speakResponses, showExamples }
+   */
+  function mount(container, options) {
+    options = options || {};
+    var root = typeof container === 'string' ? document.querySelector(container) : container;
+    if (!root) return null;
+
+    root.innerHTML =
+      '<div class="tms-voice-ops">' +
+        (options.showExamples !== false ? '<p class="tms-voice-examples">' + EXAMPLES.map(function (e) {
+          return '<button type="button" class="tms-voice-chip" data-cmd="' + escapeHtml(e) + '">' + escapeHtml(e) + '</button>';
+        }).join('') + '</p>' : '') +
+        '<div class="tms-voice-input-row">' +
+          '<input class="tms-input tms-voice-input" type="text" placeholder="Voice command…" aria-label="Voice command">' +
+          '<button type="button" class="tms-btn tms-btn--primary tms-voice-ask">Ask</button>' +
+          '<button type="button" class="tms-btn tms-btn--secondary tms-voice-mic" title="Speech to text">Mic</button>' +
+        '</div>' +
+        '<div class="tms-voice-response" role="status"></div>' +
+        '<div class="tms-voice-entities"></div>' +
+      '</div>';
+
+    var input = root.querySelector('.tms-voice-input');
+    var responseEl = root.querySelector('.tms-voice-response');
+    var entitiesEl = root.querySelector('.tms-voice-entities');
+    var lastEntities = [];
+
+    function runCommand(text) {
+      if (!text) return;
+      responseEl.textContent = 'Processing…';
+      responseEl.classList.remove('tms-voice-response--empty');
+      processCommand(text, options).then(function (result) {
+        result = result || { text: EMPTY, empty: true, entities: [] };
+        responseEl.textContent = result.text;
+        if (result.empty) responseEl.classList.add('tms-voice-response--empty');
+        else responseEl.classList.remove('tms-voice-response--empty');
+        lastEntities = result.entities || [];
+        renderEntityList(entitiesEl, lastEntities, function (ent) {
+          if (options.onEntitySelect) options.onEntitySelect(ent, result);
+        });
+        if (options.speakResponses !== false && result.speak) speak(result.speak);
+        if (options.onResult) options.onResult(result);
+      }).catch(function (err) {
+        responseEl.textContent = err.message || 'Command failed';
+        responseEl.classList.add('tms-voice-response--empty');
+      });
+    }
+
+    root.querySelector('.tms-voice-ask').addEventListener('click', function () {
+      runCommand(input.value.trim());
+    });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') runCommand(input.value.trim());
+    });
+    root.querySelector('.tms-voice-mic').addEventListener('click', function () {
+      startListening(input, function (t) { runCommand(t); }).catch(function (err) {
+        responseEl.textContent = 'Mic: ' + (err.message || err);
+      });
+    });
+    root.querySelectorAll('.tms-voice-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        input.value = chip.dataset.cmd || '';
+        runCommand(input.value);
+      });
+    });
+
+    return { runCommand: runCommand, root: root };
+  }
+
+  global.TMSVoiceOps = {
+    processCommand: processCommand,
+    matchIntent: matchIntent,
+    mount: mount,
+    speak: speak,
+    startListening: startListening,
+    EXAMPLES: EXAMPLES,
+    INTENTS: INTENTS,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

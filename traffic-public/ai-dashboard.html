@@ -33,28 +33,27 @@
       <div class="tms-card"><h3>RL Signal Optimization</h3><div id="rlSignalInfo" class="tms-empty-state">No live data available</div></div>
       <div class="tms-card"><h3>Lane Status</h3><div id="lanesList"><div class="tms-empty-state">No live data available</div></div></div>
       <div class="tms-card" style="grid-column:1/-1;">
-        <h3>Voice AI Operator</h3>
-        <p class="tms-mono" style="margin-bottom:0.5rem;">Try: "Where am I?" or "Which area has highest congestion?"</p>
-        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-          <input class="tms-input" type="text" id="voiceInput" placeholder="Ask the traffic operator…" style="flex:1;min-width:200px;">
-          <button type="button" class="tms-btn tms-btn--primary" id="btnVoiceAsk">Ask</button>
-          <button type="button" class="tms-btn tms-btn--secondary" id="btnVoiceMic">Mic</button>
-        </div>
-        <div id="voiceResponse" style="margin-top:0.5rem;color:var(--success);font-size:0.85rem;"></div>
+        <h3>Voice Operations Center</h3>
+        <div id="voiceOpsRoot"></div>
       </div>
     </div>
   </main>
 
   <script src="/public/js/api-client.js"></script>
   <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/geo-config.js"></script>
   <script src="/public/js/auth.js"></script>
   <script src="/public/js/nav.js"></script>
   <script src="/public/js/observability-widget.js"></script>
+  <script src="/public/js/s2-spatial.js"></script>
+  <script src="/public/js/spatial-intelligence.js"></script>
+  <script src="/public/js/voice-operations.js"></script>
   <script>
   (function () {
     TMSNav.mountNav('#tmsNavRoot', { activeId: 'ai-dashboard' });
     TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
     TMSObservability.mount('#tmsObsRoot');
+    TMSVoiceOps.mount('#voiceOpsRoot');
 
     function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
 
@@ -77,7 +76,7 @@
 
       var lines = d.panel && d.panel.length ? d.panel : (d.decisions || []).map(function (x) { return x.recommendation || x.decision; });
       TMSData.renderList(document.getElementById('aiDecisionsList'), lines.filter(Boolean), function (line, i) {
-        var dec = (d.decisions || [])[i];
+          var dec = (d.decisions || [])[i];
         var cls = dec && dec.emergency ? 'color:var(--danger)' : '';
         return '<div style="padding:0.4rem 0;border-bottom:1px solid var(--border-light);font-size:0.85rem;' + cls + '">' + esc(line) + '</div>';
       });
@@ -112,48 +111,7 @@
     }
     load();
     setInterval(load, 5000);
-
-    function speakText(t) {
-      if (!window.speechSynthesis || !t) return;
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(t));
-    }
-
-    function isLocationQuery(q) {
-      return /where am i|my location|coordinates|get coordinates|my coordinates/i.test(q);
-    }
-
-    document.getElementById('btnVoiceAsk').addEventListener('click', function () {
-      var t = document.getElementById('voiceInput').value.trim();
-      if (!t) return;
-      var out = document.getElementById('voiceResponse');
-      if (isLocationQuery(t)) {
-        if (!navigator.geolocation) { out.textContent = 'Geolocation is not supported.'; return; }
-        navigator.geolocation.getCurrentPosition(function (pos) {
-          out.textContent = 'Latitude: ' + pos.coords.latitude.toFixed(6) + '\nLongitude: ' + pos.coords.longitude.toFixed(6);
-        }, function (err) {
-          out.textContent = 'Location unavailable: ' + err.message;
-        });
-        return;
-      }
-      TMSApi.ai.voice(t).then(function (res) {
-        out.textContent = (res.data && res.data.response) || 'No live data available';
-        if (res.data && res.data.speak) speakText(res.data.response);
-      }).catch(function () { out.textContent = 'Voice service unavailable.'; });
-    });
-
-    document.getElementById('btnVoiceMic').addEventListener('click', function () {
-      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { document.getElementById('voiceResponse').textContent = 'Speech recognition not supported.'; return; }
-      var rec = new SR();
-      rec.lang = 'en-IN';
-      rec.onresult = function (e) {
-        var t = e.results[0][0].transcript;
-        document.getElementById('voiceInput').value = t;
-        document.getElementById('btnVoiceAsk').click();
-      };
-      rec.start();
-    });
-  })();
+    })();
   </script>
 </body>
 </html>

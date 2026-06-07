@@ -114,3 +114,15 @@
   border-bottom: 1px solid var(--border);
 }
 .tms-meta-bar .acquired { color: var(--success); }
+
+/* Voice Operations (Phase 5) */
+.tms-voice-ops { font-size: 0.85rem; }
+.tms-voice-examples { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.65rem; }
+.tms-voice-chip { font-size: 0.72rem; padding: 0.3rem 0.55rem; border: 1px solid var(--border); background: var(--card); border-radius: 999px; cursor: pointer; font-family: inherit; color: var(--text-secondary); }
+.tms-voice-chip:hover { border-color: var(--primary); color: var(--primary); }
+.tms-voice-input-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.tms-voice-input { flex: 1; min-width: 200px; }
+.tms-voice-response { margin-top: 0.5rem; color: var(--success); font-size: 0.85rem; white-space: pre-wrap; line-height: 1.45; }
+.tms-voice-response--empty { color: var(--text-secondary); }
+.tms-voice-entity { display: block; width: 100%; text-align: left; margin-top: 0.4rem; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); cursor: pointer; font-family: inherit; font-size: 0.82rem; }
+.tms-voice-entity__type { text-transform: uppercase; font-size: 0.65rem; color: var(--primary); margin-right: 0.35rem; }
