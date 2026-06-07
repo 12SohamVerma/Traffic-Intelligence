@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Command Center — Traffic AI Platform</title>
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/animations.css">
+  <style>
+    body { margin: 0; background: var(--bg); }
+    .tms-command-page { min-height: 100vh; display: flex; flex-direction: column; }
+    .tms-command-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 260px 1fr 260px;
+      grid-template-rows: 1fr auto;
+      gap: 1rem;
+      padding: 1rem 1.25rem 1.25rem;
+      max-width: 1600px;
+      margin: 0 auto;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .tms-globe-wrap {
+      position: relative;
+      min-height: 420px;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      box-shadow: var(--shadow);
+    }
+    #globeContainer { width: 100%; height: 100%; min-height: 420px; }
+    .tms-globe-controls {
+      position: absolute;
+      top: 0.75rem;
+      right: 0.75rem;
+      display: flex;
+      gap: 0.4rem;
+      z-index: 10;
+    }
+    .tms-globe-controls .tms-btn { font-size: 0.75rem; padding: 0.35rem 0.65rem; }
+    .tms-globe-controls .tms-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+    .tms-globe-status {
+      position: absolute;
+      bottom: 0.75rem;
+      left: 0.75rem;
+      z-index: 10;
+      font-size: 0.75rem;
+      color: rgba(255,255,255,0.75);
+      background: rgba(15,23,42,0.6);
+      padding: 0.35rem 0.65rem;
+      border-radius: var(--radius-sm);
+    }
+    .tms-globe-loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 0.75rem;
+      background: rgba(15,23,42,0.85);
+      color: #94A3B8;
+      font-size: 0.875rem;
+      z-index: 5;
+    }
+    .tms-globe-loading.hidden { display: none; }
+    .tms-panel-list { display: flex; flex-direction: column; gap: 0.65rem; }
+    .tms-panel-item {
+      padding: 0.5rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--text);
+    }
+    .tms-panel-item:last-child { border-bottom: none; }
+    .tms-panel-item .meta { font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.15rem; }
+    .tms-panel-item.emergency { color: var(--danger); }
+    .tms-bottom-grid {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+    }
+    .tms-chart-wrap { height: 80px; margin-top: 0.5rem; }
+    .tms-chart-wrap canvas { width: 100%; height: 100%; display: block; }
+    .tms-health-wrap { display: flex; align-items: center; gap: 1rem; margin-top: 0.5rem; }
+    .tms-health-wrap canvas { width: 64px; height: 64px; }
+    @media (max-width: 1200px) {
+      .tms-command-body {
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: auto auto auto auto;
+      }
+      .tms-globe-wrap { grid-column: 1 / -1; min-height: 360px; }
+      .tms-bottom-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 768px) {
+      .tms-command-body { grid-template-columns: 1fr; padding: 0.75rem; }
+      .tms-bottom-grid { grid-template-columns: 1fr; }
+      #globeContainer { min-height: 300px; }
+    }
+  </style>
+</head>
+<body class="tms-app tms-command-page tms-bg-gradient">
+  <div id="tmsNavRoot"></div>
+
+  <div class="tms-command-body tms-animate-in">
+    <!-- LEFT PANEL -->
+    <aside class="tms-panel-stack tms-animate-left">
+      <div class="tms-glass-card tms-stat-card tms-animate-in tms-animate-in--delay-1">
+        <span class="tms-stat-label">Vehicle Count</span>
+        <span class="tms-stat-value tms-stat-value--primary tms-counter" id="statVehicles">—</span>
+      </div>
+      <div class="tms-glass-card tms-stat-card tms-animate-in tms-animate-in--delay-2">
+        <span class="tms-stat-label">Active Junctions</span>
+        <span class="tms-stat-value tms-counter" id="statJunctions">—</span>
+      </div>
+      <div class="tms-glass-card tms-stat-card tms-animate-in tms-animate-in--delay-3">
+        <span class="tms-stat-label">Emergency Events</span>
+        <span class="tms-stat-value tms-stat-value--danger tms-counter" id="statEmergency">—</span>
+      </div>
+      <div class="tms-glass-card tms-stat-card tms-animate-in tms-animate-in--delay-4">
+        <span class="tms-stat-label">AI Confidence</span>
+        <span class="tms-stat-value tms-stat-value--success tms-counter" id="statConfidence">—</span>
+      </div>
+    </aside>
+
+    <!-- CENTER GLOBE -->
+    <section class="tms-globe-wrap tms-animate-scale">
+      <div id="globeLoading" class="tms-globe-loading">
+        <div class="tms-spinner"></div>
+        <span>Loading globe…</span>
+      </div>
+      <div id="globeContainer"></div>
+      <div class="tms-globe-controls">
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnViewGlobal" title="Global view">Global</button>
+        <button type="button" class="tms-btn tms-btn--secondary active" id="btnViewLocal" title="Local city view">Local</button>
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnFocusCluster" title="Focus camera cluster">Cameras</button>
+      </div>
+      <div class="tms-globe-status" id="globeStatus">Initializing…</div>
+    </section>
+
+    <!-- RIGHT PANEL -->
+    <aside class="tms-panel-stack tms-animate-right">
+      <div class="tms-glass-card">
+        <h3>AI Decisions</h3>
+        <div class="tms-panel-list" id="panelDecisions"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-glass-card">
+        <h3>Agent Status</h3>
+        <div class="tms-panel-list" id="panelAgents"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-glass-card">
+        <h3>Predictive Warnings</h3>
+        <div class="tms-panel-list" id="panelWarnings"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-glass-card">
+        <h3>RL Signal</h3>
+        <div class="tms-panel-list" id="panelRl"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+    </aside>
+
+    <!-- BOTTOM -->
+    <div class="tms-bottom-grid">
+      <div class="tms-card tms-card--hover-lift">
+        <h3>Traffic Trends</h3>
+        <div class="tms-chart-wrap"><canvas id="chartTrends"></canvas></div>
+      </div>
+      <div class="tms-card tms-card--hover-lift">
+        <h3>Congestion Analytics</h3>
+        <div class="tms-chart-wrap"><canvas id="chartCongestion"></canvas></div>
+      </div>
+      <div class="tms-card tms-card--hover-lift">
+        <h3>Route Optimization</h3>
+        <div class="tms-panel-list" id="panelRoutes"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-card tms-card--hover-lift">
+        <h3>System Health</h3>
+        <div class="tms-health-wrap">
+          <canvas id="chartHealth" width="64" height="64"></canvas>
+          <div>
+            <div id="healthStatus" class="tms-empty-state">Checking…</div>
+            <div id="healthTime" class="tms-mono" style="margin-top:0.25rem;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared modules (Phase 1) -->
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/geo-config.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <!-- Phase 2 — lazy globe loaded by globe-command.js -->
+  <script src="/public/js/charts.js"></script>
+  <script src="/public/js/globe-command.js"></script>
+
+  <script>
+  (function () {
+    'use strict';
+
+    var history = TMSCharts.createHistoryBuffer(30);
+    var camerasCache = [];
+    var pollTimer = null;
+
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'command-center' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+
+    function setGlobeStatus(msg) {
+      var el = document.getElementById('globeStatus');
+      if (el) el.textContent = msg;
+    }
+
+    function hideGlobeLoading() {
+      var el = document.getElementById('globeLoading');
+      if (el) el.classList.add('hidden');
+    }
+
+    function renderDecisions(combined) {
+      var panel = combined.panel || [];
+      var decisions = combined.decisions || [];
+      var items = panel.length ? panel : decisions.map(function (d) { return d.recommendation || d.decision; });
+      TMSData.renderList(document.getElementById('panelDecisions'), items.filter(Boolean), function (line) {
+        return '<div class="tms-panel-item">' + escapeHtml(line) + '</div>';
+      });
+    }
+
+    function renderAgents(combined) {
+      var ma = combined.multiAgent;
+      if (!ma || !ma.agents) {
+        TMSData.renderHtmlOrEmpty(document.getElementById('panelAgents'), '');
+        return;
+      }
+      var html = Object.keys(ma.agents).map(function (key) {
+        var count = ma.agents[key];
+        if (!count) return '';
+        return '<div class="tms-panel-item">' + escapeHtml(key) + ' agent <span class="meta">' + count + ' action(s)</span></div>';
+      }).filter(Boolean).join('');
+      TMSData.renderHtmlOrEmpty(document.getElementById('panelAgents'), html);
+    }
+
+    function renderWarnings(combined) {
+      var warnings = combined.predictiveWarnings || [];
+      TMSData.renderList(document.getElementById('panelWarnings'), warnings, function (w) {
+        return '<div class="tms-panel-item">' + escapeHtml(w.warning || w.name || w.segmentId || 'Warning') +
+          '<div class="meta">' + escapeHtml(w.level || '') + '</div></div>';
+      });
+    }
+
+    function renderRl(combined) {
+      var rl = combined.rlSignal;
+      var el = document.getElementById('panelRl');
+      if (!rl || TMSData.isEmpty(rl.green_seconds)) {
+        TMSData.renderHtmlOrEmpty(el, '');
+        return;
+      }
+      var conf = rl.confidence != null ? Math.round(Number(rl.confidence) * 100) + '%' : '—';
+      el.innerHTML = '<div class="tms-panel-item">Green: ' + rl.green_seconds + 's @ ' + escapeHtml(rl.junction_id || 'junction') +
+        '<div class="meta">Confidence: ' + conf + (rl.algorithm ? ' · ' + escapeHtml(rl.algorithm) : '') + '</div></div>';
+    }
+
+    function renderRoutes(combined) {
+      var segs = combined.congestion || [];
+      var withSuggestion = segs.filter(function (s) { return s.suggestion; });
+      TMSData.renderList(document.getElementById('panelRoutes'), withSuggestion, function (s) {
+        return '<div class="tms-panel-item">' + escapeHtml(s.name || s.id) +
+          '<div class="meta">' + escapeHtml(s.suggestion) + '</div></div>';
+      });
+    }
+
+    function renderStats(combined) {
+      var agent = combined.agent || {};
+      var summary = combined.summary || {};
+      var rl = combined.rlSignal || {};
+
+      TMSData.animateCounter(document.getElementById('statVehicles'), agent.vehicleCount);
+      TMSData.animateCounter(document.getElementById('statJunctions'),
+        (combined.lanes && combined.lanes.length) ? combined.lanes.length : null);
+
+      var emergCount = (combined.priorityVehicles && combined.priorityVehicles.length) || (agent.emergency ? 1 : 0);
+      TMSData.animateCounter(document.getElementById('statEmergency'), emergCount || (agent.emergency ? 1 : null));
+
+      var conf = rl.confidence != null ? Math.round(Number(rl.confidence) * 100) : null;
+      TMSData.renderMetric(document.getElementById('statConfidence'), conf, function (v) { return v + '%'; });
+
+      history.push({
+        vehicleCount: agent.vehicleCount,
+        avgCongestion: summary.avgCongestion,
+        emergency: agent.emergency,
+        agentCount: (combined.decisions || []).length,
+      });
+
+      TMSCharts.drawSparkline(
+        document.getElementById('chartTrends'),
+        history.entries.map(function (e) { return e.vehicleCount; }),
+        '#2563EB'
+      );
+
+      var barItems = (combined.congestion || []).slice(0, 6).map(function (s) {
+        return {
+          label: (s.name || s.id || '').slice(0, 8),
+          value: Number(s.level) || 0,
+          color: Number(s.level) >= 0.7 ? '#EF4444' : Number(s.level) >= 0.45 ? '#F59E0B' : '#10B981',
+        };
+      });
+      TMSCharts.drawBarChart(document.getElementById('chartCongestion'), barItems);
+    }
+
+    function refreshHealth() {
+      TMSApi.health().then(function (res) {
+        var ok = res.data && res.data.status === 'ok';
+        TMSCharts.drawHealthRing(document.getElementById('chartHealth'), ok ? 'ok' : null);
+        var statusEl = document.getElementById('healthStatus');
+        var timeEl = document.getElementById('healthTime');
+        if (ok) {
+          statusEl.textContent = 'All systems operational';
+          statusEl.classList.remove('tms-empty-state');
+          timeEl.textContent = res.data.time || '';
+        } else {
+          TMSData.renderMetric(statusEl, null);
+          timeEl.textContent = '';
+        }
+      }).catch(function () {
+        TMSCharts.drawHealthRing(document.getElementById('chartHealth'), null);
+        TMSData.renderMetric(document.getElementById('healthStatus'), null);
+      });
+    }
+
+    function refreshCombined() {
+      return TMSApi.ai.combined().then(function (res) {
+        if (!res.ok || !res.data) return;
+        var combined = res.data;
+        renderStats(combined);
+        renderDecisions(combined);
+        renderAgents(combined);
+        renderWarnings(combined);
+        renderRl(combined);
+        renderRoutes(combined);
+        TMSGlobe.updateGlobeData({ cameras: camerasCache, combined: combined });
+
+        var camCount = camerasCache.length;
+        var emergCount = (combined.priorityVehicles || []).length;
+        var arcCount = (combined.congestion || []).length;
+        setGlobeStatus(
+          camCount + ' camera(s) · ' + emergCount + ' emergency · ' + arcCount + ' corridor(s)'
+        );
+      });
+    }
+
+    function loadCameras() {
+      return TMSApi.cameras().then(function (res) {
+        if (res.ok && res.data && res.data.cameras) {
+          camerasCache = res.data.cameras;
+        }
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function bindViewControls() {
+      var btnGlobal = document.getElementById('btnViewGlobal');
+      var btnLocal = document.getElementById('btnViewLocal');
+      var btnFocus = document.getElementById('btnFocusCluster');
+
+      btnGlobal.addEventListener('click', function () {
+        TMSGlobe.setView('global');
+        btnGlobal.classList.add('active');
+        btnLocal.classList.remove('active');
+        setGlobeStatus('Global view');
+      });
+      btnLocal.addEventListener('click', function () {
+        TMSGlobe.setView('local');
+        btnLocal.classList.add('active');
+        btnGlobal.classList.remove('active');
+        TMSGlobe.focusCameraCluster();
+      });
+      btnFocus.addEventListener('click', function () {
+        TMSGlobe.focusCameraCluster();
+        btnLocal.classList.add('active');
+        btnGlobal.classList.remove('active');
+      });
+    }
+
+    function init() {
+      bindViewControls();
+      refreshHealth();
+
+      loadCameras().then(function () {
+        return TMSGlobe.initGlobe('#globeContainer', {
+          initialView: 'local',
+          onReady: function () {
+            hideGlobeLoading();
+            TMSGlobe.updateGlobeData({ cameras: camerasCache, combined: {} });
+            if (camerasCache.length) {
+              TMSGlobe.focusCameraCluster();
+              setGlobeStatus('Local view · ' + camerasCache.length + ' camera(s) loaded');
+            } else {
+              setGlobeStatus('No camera data — showing global view');
+              TMSGlobe.setView('global');
+            }
+          },
+        });
+      }).catch(function (err) {
+        hideGlobeLoading();
+        document.getElementById('globeContainer').innerHTML =
+          '<div class="tms-empty-state tms-empty-state--center" style="color:#94A3B8;padding:2rem;">Globe unavailable: ' +
+          escapeHtml(err.message || 'load failed') + '</div>';
+        setGlobeStatus('Globe failed to load');
+      });
+
+      refreshCombined();
+      pollTimer = setInterval(refreshCombined, 4000);
+      setInterval(refreshHealth, 15000);
+    }
+
+    window.addEventListener('beforeunload', function () {
+      if (pollTimer) clearInterval(pollTimer);
+      TMSGlobe.destroyGlobe();
+    });
+
+    init();
+  })();
+  </script>
+</body>
+</html>
