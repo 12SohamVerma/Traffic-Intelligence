@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Traffic Digital Twin — Operations Center</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/animations.css">
+  <style>
+    body { margin: 0; overflow: hidden; }
+    .tms-twin-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: var(--bg);
+    }
+    .tms-twin-main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 280px 1fr 320px;
+      min-height: 0;
+      gap: 0;
+    }
+    .tms-twin-sidebar {
+      background: var(--glass);
+      backdrop-filter: blur(16px);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .tms-twin-sidebar--right {
+      border-right: none;
+      border-left: 1px solid var(--border);
+    }
+    .tms-twin-sidebar__head {
+      padding: 1rem 1.1rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .tms-twin-sidebar__head h2 {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+    .tms-twin-sidebar__body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.85rem 1.1rem 1.25rem;
+    }
+    .tms-twin-map-wrap {
+      position: relative;
+      min-height: 0;
+      background: #0f172a;
+    }
+    #twinMap { width: 100%; height: 100%; }
+    .tms-twin-map-badge {
+      position: absolute;
+      top: 0.75rem;
+      left: 0.75rem;
+      z-index: 500;
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .tms-live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.35rem 0.75rem;
+      background: rgba(255,255,255,0.92);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text);
+      box-shadow: var(--shadow);
+    }
+    .tms-live-pill::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      animation: tms-pulse 1.5s ease infinite;
+    }
+    .tms-layer-toggle {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.45rem 0;
+      font-size: 0.82rem;
+      color: var(--text);
+      cursor: pointer;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .tms-layer-toggle--future { opacity: 0.55; cursor: not-allowed; }
+    .tms-layer-toggle input { accent-color: var(--primary); }
+    .tms-health-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .tms-health-mini {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.5rem 0.65rem;
+      text-align: center;
+    }
+    .tms-health-mini .val { font-size: 1.25rem; font-weight: 700; color: var(--text); }
+    .tms-health-mini .lbl { font-size: 0.65rem; color: var(--text-secondary); text-transform: uppercase; }
+    .tms-health-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.4rem 0;
+      font-size: 0.8rem;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .tms-health-val { font-weight: 600; font-size: 0.75rem; }
+    .tms-health-val--ok { color: var(--success); }
+    .tms-health-val--err { color: var(--danger); }
+    .tms-timeline-block { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+    .tms-timeline-btns { display: flex; gap: 0.35rem; margin: 0.5rem 0; flex-wrap: wrap; }
+    .tms-timeline-btns button {
+      padding: 0.3rem 0.55rem;
+      font-size: 0.72rem;
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .tms-timeline-btns button.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .tms-timeline-scrub { width: 100%; margin: 0.5rem 0; accent-color: var(--primary); }
+    .tms-timeline-info { font-size: 0.72rem; color: var(--text-secondary); line-height: 1.4; }
+    .tms-intel-item {
+      padding: 0.55rem 0;
+      border-bottom: 1px solid var(--border-light);
+      font-size: 0.82rem;
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .tms-intel-item--warn { color: var(--warning); }
+    .tms-intel-item--danger { color: var(--danger); font-weight: 500; }
+    .tms-intel-section { margin-bottom: 1.1rem; }
+    .tms-intel-section h3 { margin-bottom: 0.5rem; }
+    #cameraDetailPanel {
+      position: fixed;
+      bottom: 0;
+      left: 280px;
+      right: 320px;
+      max-height: 0;
+      overflow: hidden;
+      background: var(--glass);
+      backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -8px 32px rgba(15,23,42,0.12);
+      transition: max-height 0.35s ease;
+      z-index: 600;
+    }
+    #cameraDetailPanel.open { max-height: 340px; }
+    .tms-camera-detail-inner {
+      display: grid;
+      grid-template-columns: 1fr 200px;
+      gap: 1rem;
+      padding: 1rem 1.25rem;
+    }
+    .tms-detail-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.35rem 0;
+      font-size: 0.8rem;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .tms-detail-row span:first-child { color: var(--text-secondary); }
+    .tms-feed-preview img {
+      width: 100%;
+      height: 140px;
+      object-fit: cover;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+    }
+    .tms-close-detail {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.75rem;
+      background: none;
+      border: none;
+      font-size: 1.25rem;
+      cursor: pointer;
+      color: var(--text-secondary);
+    }
+    @media (max-width: 1200px) {
+      .tms-twin-main { grid-template-columns: 240px 1fr 280px; }
+      #cameraDetailPanel { left: 240px; right: 280px; }
+    }
+    @media (max-width: 900px) {
+      .tms-twin-main {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr auto;
+      }
+      .tms-twin-sidebar { max-height: 200px; border-right: none; border-bottom: 1px solid var(--border); }
+      .tms-twin-sidebar--right { border-left: none; border-top: 1px solid var(--border); max-height: 220px; }
+      #cameraDetailPanel { left: 0; right: 0; }
+    }
+  </style>
+</head>
+<body class="tms-app tms-twin-shell">
+  <div id="tmsNavRoot"></div>
+
+  <div class="tms-twin-main tms-animate-in">
+    <!-- LEFT: Layers + Health + Timeline -->
+    <aside class="tms-twin-sidebar tms-animate-left">
+      <div class="tms-twin-sidebar__head">
+        <h2>Operational Layers</h2>
+      </div>
+      <div class="tms-twin-sidebar__body">
+        <div id="layerToggles"></div>
+        <p id="layerStatus" class="tms-mono" style="margin-top:0.5rem;font-size:0.7rem;"></p>
+
+        <div class="tms-timeline-block">
+          <h2 style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-secondary);">Timeline Playback</h2>
+          <div class="tms-timeline-btns">
+            <button type="button" data-timeline-window="300000" class="active">5 min</button>
+            <button type="button" data-timeline-window="900000">15 min</button>
+            <button type="button" data-timeline-window="1800000">30 min</button>
+          </div>
+          <input type="range" id="timelineScrub" class="tms-timeline-scrub" min="0" max="100" value="100" disabled>
+          <div class="tms-timeline-info" id="timelineInfo">Collecting history…</div>
+          <button type="button" class="tms-btn tms-btn--secondary" id="timelinePlay" style="width:100%;margin-top:0.5rem;font-size:0.75rem;">Play</button>
+        </div>
+
+        <div class="tms-timeline-block">
+          <h2 style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-secondary);">Infrastructure Health</h2>
+          <div class="tms-health-grid">
+            <div class="tms-health-mini"><div class="val" id="healthOnline">—</div><div class="lbl">Online</div></div>
+            <div class="tms-health-mini"><div class="val" id="healthOffline">—</div><div class="lbl">Offline</div></div>
+          </div>
+          <div class="tms-health-row"><span>Unknown</span><span id="healthUnknown">—</span></div>
+          <div class="tms-health-row"><span>Node API</span><span id="healthApi" class="tms-health-val">—</span></div>
+          <div class="tms-health-row"><span>Flask Service</span><span id="healthFlask" class="tms-health-val">—</span></div>
+          <div class="tms-health-row"><span>YOLO Inference</span><span id="healthYolo" class="tms-health-val">—</span></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER: Map -->
+    <section class="tms-twin-map-wrap tms-animate-scale">
+      <div class="tms-twin-map-badge">
+        <span class="tms-live-pill">Digital Twin Live</span>
+        <span class="tms-badge tms-badge--primary">Primary Ops</span>
+      </div>
+      <div id="twinMap"></div>
+    </section>
+
+    <!-- RIGHT: AI Intelligence -->
+    <aside class="tms-twin-sidebar tms-twin-sidebar--right tms-animate-right">
+      <div class="tms-twin-sidebar__head">
+        <h2>AI Intelligence Overlay</h2>
+      </div>
+      <div class="tms-twin-sidebar__body">
+        <div class="tms-intel-section">
+          <h3>Agent Decisions</h3>
+          <div id="aiDecisions"><div class="tms-empty-state">No live data available</div></div>
+        </div>
+        <div class="tms-intel-section">
+          <h3>Congestion Forecasts</h3>
+          <div id="aiForecasts"><div class="tms-empty-state">No live data available</div></div>
+        </div>
+        <div class="tms-intel-section">
+          <h3>Emergency Priorities</h3>
+          <div id="aiEmergency"><div class="tms-empty-state">No live data available</div></div>
+        </div>
+        <div class="tms-intel-section">
+          <h3>Route Recommendations</h3>
+          <div id="aiRoutes"><div class="tms-empty-state">No live data available</div></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Camera detail drawer -->
+  <div id="cameraDetailPanel">
+    <button type="button" class="tms-close-detail" id="btnCloseCamera" aria-label="Close">&times;</button>
+    <div class="tms-camera-detail-inner" id="cameraDetailBody">
+      <div><p class="tms-empty-state">Click a camera marker on the map</p></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/geo-config.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/s2-spatial.js"></script>
+  <script src="/public/js/digital-twin.js"></script>
+  <script>
+  (function () {
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'digital-twin' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+
+    var twinApp = null;
+    TMSDigitalTwin.init().then(function (app) {
+      twinApp = app;
+    }).catch(function (err) {
+      console.error('Digital Twin init failed:', err);
+    });
+
+    document.getElementById('btnCloseCamera').addEventListener('click', function () {
+      document.getElementById('cameraDetailPanel').classList.remove('open');
+    });
+
+    window.addEventListener('beforeunload', function () {
+      if (twinApp) twinApp.destroy();
+    });
+  })();
+  </script>
+</body>
+</html>
