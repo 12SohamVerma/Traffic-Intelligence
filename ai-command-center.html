@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/public/css/theme.css">
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
+  <link rel="stylesheet" href="/public/css/pages.css">
   <style>
     body { margin: 0; background: var(--bg); }
     .tms-command-page { min-height: 100vh; display: flex; flex-direction: column; }
@@ -107,6 +108,7 @@
 </head>
 <body class="tms-app tms-command-page tms-bg-gradient">
   <div id="tmsNavRoot"></div>
+  <div id="tmsObsRoot"></div>
 
   <div class="tms-command-body tms-animate-in">
     <!-- LEFT PANEL -->
@@ -197,6 +199,7 @@
   <script src="/public/js/geo-config.js"></script>
   <script src="/public/js/auth.js"></script>
   <script src="/public/js/nav.js"></script>
+  <script src="/public/js/observability-widget.js"></script>
   <!-- Phase 2 — lazy globe loaded by globe-command.js -->
   <script src="/public/js/charts.js"></script>
   <script src="/public/js/globe-command.js"></script>
@@ -211,6 +214,7 @@
 
     TMSNav.mountNav('#tmsNavRoot', { activeId: 'command-center' });
     TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+    TMSObservability.mount('#tmsObsRoot');
 
     function setGlobeStatus(msg) {
       var el = document.getElementById('globeStatus');
