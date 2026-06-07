@@ -3,809 +3,210 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Traffic Management System — City-Wide (AI)</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <title>City Map — Traffic AI Platform</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/animations.css">
+  <link rel="stylesheet" href="/public/css/pages.css">
   <style>
-    :root {
-      --bg: #000000;
-      --card: lch(0% 0 0);
-      --card-hover: #252b33;
-      --green: #00c853;
-      --amber: #ffab00;
-      --red: #ff5252;
-      --blue: #448aff;
-      --text: #000000;
-      --muted: #71767b;
-      --border: #2f3336;
-    }
-
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
-    body {
-      font-family: 'DM Sans', sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-
-    header {
-      padding: 0.9rem 1.5rem;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-    }
-
-    .logo {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-    }
-    .logo-icon {
-      width: 36px;
-      height: 36px;
-      background: linear-gradient(135deg, var(--blue), var(--green));
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.1rem;
-    }
-    .logo h1 { font-size: 1.25rem; font-weight: 700; }
-
-    .live {
-      display: flex;
-      align-items: center;
-      gap: 0.4rem;
-      padding: 0.3rem 0.6rem;
-      background: rgba(0, 200, 83, 0.15);
-      border: 1px solid rgba(0, 200, 83, 0.4);
-      border-radius: 20px;
-      font-size: 0.8rem;
-      font-weight: 500;
-      color: var(--green);
-    }
-    .live-dot {
-      width: 6px;
-      height: 6px;
-      background: var(--green);
-      border-radius: 50%;
-      animation: pulse 1.5s ease-in-out infinite;
-    }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-
-    .nav-links { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-    .nav-links a { color: var(--muted); text-decoration: none; font-size: 0.85rem; padding: 0.4rem 0.6rem; border-radius: 6px; transition: color 0.2s, background 0.2s; }
-    .nav-links a:hover { color: var(--blue); background: var(--card-hover); }
-    .nav-links a.active { color: var(--blue); font-weight: 500; }
-    .nav-links .btn-logout { margin-left: 0.5rem; padding: 0.35rem 0.6rem; background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; font-size: 0.8rem; cursor: pointer; font-family: inherit; }
-    .nav-links .btn-logout:hover { border-color: var(--red); color: var(--red); }
-
-    .layout {
-      display: flex;
-      flex: 1;
-      min-height: 0;
-    }
-
-    .sidebar {
-      width: 320px;
-      min-width: 280px;
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      background: var(--card);
-    }
-
-    .tabs {
-      display: flex;
-      border-bottom: 1px solid var(--border);
-      overflow-x: auto;
-    }
-    .tab {
-      flex: 1;
-      min-width: 70px;
-      padding: 0.75rem 0.5rem;
-      background: none;
-      border: none;
-      color: var(--muted);
-      font-family: inherit;
-      font-size: 0.8rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: color 0.2s, background 0.2s;
-    }
-    .tab:hover { color: var(--text); background: var(--card-hover); }
-    .tab.active { color: var(--blue); background: var(--bg); border-bottom: 2px solid var(--blue); }
-
-    .panel {
-      flex: 1;
-      overflow-y: auto;
-      padding: 0.75rem;
-    }
-    .panel.hidden { display: none; }
-
-    .panel h3 {
-      font-size: 0.85rem;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-bottom: 0.75rem;
-    }
-
-    .map-wrap {
-      flex: 1;
-      position: relative;
-      min-height: 400px;
-    }
-    #map {
-      width: 100%;
-      height: 100%;
-      min-height: 400px;
-      background: #1a1f26;
-    }
-
-    .map-legend {
-      position: absolute;
-      bottom: 12px;
-      left: 12px;
-      z-index: 1000;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.5rem 0.75rem;
-      font-size: 0.75rem;
-      color: var(--muted);
-    }
-    .map-legend span { display: inline-block; margin-right: 0.5rem; }
-    .map-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.25rem; vertical-align: middle; }
-    .map-legend .dot.accident { background: var(--red); }
-    .map-legend .dot.emergency { background: var(--blue); }
-    .map-legend .dot.you { background: var(--green); }
-    .map-legend .dot.route { background: var(--green); }
-
-    .map-type-control {
-      position: absolute;
-      top: 12px;
-      right: 12px;
-      z-index: 1000;
-      display: flex;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-    }
-    .map-type-control button {
-      padding: 0.5rem 0.75rem;
-      border: none;
-      background: none;
-      color: var(--muted);
-      font-family: inherit;
-      font-size: 0.8rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.2s, color 0.2s;
-    }
-    .map-type-control button:hover { background: var(--card-hover); color: var(--text); }
-    .map-type-control button.active { background: var(--blue); color: #fff; }
-    .map-type-control button + button { border-left: 1px solid var(--border); }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      padding: 0.5rem 0.75rem;
-      background: var(--blue);
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      font-family: inherit;
-      font-size: 0.85rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.2s, opacity 0.2s;
-    }
-    .btn:hover { background: #5a9aff; }
-    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-    .btn.secondary { background: var(--card-hover); color: var(--text); }
-    .btn.secondary:hover { background: var(--border); }
-
-    .input-group {
-      margin-bottom: 0.75rem;
-    }
-    .input-group label {
-      display: block;
-      font-size: 0.8rem;
-      color: var(--muted);
-      margin-bottom: 0.25rem;
-    }
-    .input-group input {
-      width: 100%;
-      padding: 0.5rem 0.6rem;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      color: var(--text);
-      font-size: 0.85rem;
-    }
-    .input-group input::placeholder { color: var(--muted); }
-
-    .accident-card, .emergency-card, .congestion-item {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.6rem 0.75rem;
-      margin-bottom: 0.5rem;
-      font-size: 0.85rem;
-      cursor: pointer;
-      transition: border-color 0.2s;
-    }
-    .accident-card:hover, .emergency-card:hover { border-color: var(--red); }
-    .accident-card .severity { font-size: 0.75rem; color: var(--red); margin-top: 0.2rem; }
-    .accident-card .time { font-size: 0.75rem; color: var(--muted); }
-    .emergency-card { border-left: 3px solid var(--blue); }
-    .emergency-card .id { font-family: 'JetBrains Mono', monospace; color: var(--blue); }
-    .congestion-item { display: flex; justify-content: space-between; align-items: center; }
-    .congestion-item .pct { font-family: 'JetBrains Mono', monospace; font-weight: 500; }
-    .congestion-item.low .pct { color: var(--green); }
-    .congestion-item.med .pct { color: var(--amber); }
-    .congestion-item.high .pct { color: var(--red); }
-
-    .route-summary {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.75rem;
-      margin-top: 0.5rem;
-      font-size: 0.85rem;
-    }
-    .route-summary .dist { font-family: 'JetBrains Mono', monospace; color: var(--green); }
-    .route-summary .dur { color: var(--muted); }
-
-    .stats-bar {
-      display: flex;
-      gap: 0.5rem;
-      padding: 0.5rem 1rem;
-      border-bottom: 1px solid var(--border);
-      flex-wrap: wrap;
-    }
-    .stat {
-      font-size: 0.8rem;
-      color: var(--muted);
-    }
-    .stat strong { color: var(--text); font-weight: 600; }
-
-    .empty-msg { font-size: 0.85rem; color: var(--muted); padding: 0.5rem 0; }
-
-    footer {
-      padding: 0.5rem 1rem;
-      text-align: center;
-      font-size: 0.75rem;
-      color: var(--muted);
-      border-top: 1px solid var(--border);
-    }
-
-    @media (max-width: 768px) {
-      .layout { flex-direction: column; }
-      .sidebar { width: 100%; min-height: 280px; }
-      #map { min-height: 300px; }
-    }
+    .tms-mgmt-layout { display: grid; grid-template-columns: 320px 1fr; min-height: calc(100vh - var(--nav-height) - 88px); }
+    @media (max-width: 900px) { .tms-mgmt-layout { grid-template-columns: 1fr; } }
+    .tms-mgmt-sidebar { border-right: 1px solid var(--border); background: var(--card); overflow-y: auto; padding: 1rem; }
+    #map { width: 100%; height: 100%; min-height: 400px; }
+    .tms-mgmt-map { min-height: calc(100vh - var(--nav-height) - 88px); }
+    .tms-stat-row { display: flex; justify-content: space-between; padding: 0.4rem 0; font-size: 0.85rem; border-bottom: 1px solid var(--border-light); }
+    #preview-image { max-width: 100%; border-radius: var(--radius-sm); margin-top: 0.5rem; display: none; }
+    #preview-image.visible { display: block; }
   </style>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 </head>
-<body>
-  <header>
-    <div class="logo">
-      <div class="logo-icon">🚦</div>
-      <h1>Traffic Management System</h1>
-    </div>
-    <nav class="nav-links">
-      <a href="/traffic-dashboard.html">Dashboard</a>
-      <a href="/traffic-management.html" class="active">City Map</a>
-      <a href="/index.html">Public Control</a>
-      <a href="/ai-dashboard.html">AI Dashboard</a>
-      <label for="ai-feed-type" style="font-size:0.8rem;color:var(--muted);margin-right:0.35rem;">AI view</label>
-      <select id="ai-feed-type" style="font-size:0.8rem;padding:0.25rem 0.4rem;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);">
-        <option value="satellite" selected>Satellite / aerial</option>
-        <option value="cctv">CCTV / street</option>
-        <option value="lane">Lane / dashcam</option>
+<body class="tms-app tms-platform tms-bg-gradient">
+  <div id="tmsNavRoot"></div>
+  <div id="tmsObsRoot"></div>
+
+  <div class="tms-mgmt-layout tms-animate-in">
+    <aside class="tms-mgmt-sidebar">
+      <h2 class="tms-section-title">Network Stats</h2>
+      <div id="networkStats"><div class="tms-empty-state">No live data available</div></div>
+
+      <h2 class="tms-section-title" style="margin-top:1.25rem;">Routing</h2>
+      <label class="tms-label" for="routeFrom">From (lat, lng)</label>
+      <input class="tms-input" id="routeFrom" placeholder="lat, lng">
+      <label class="tms-label" for="routeTo" style="margin-top:0.5rem;">To (lat, lng)</label>
+      <input class="tms-input" id="routeTo" placeholder="lat, lng">
+      <div style="display:flex;gap:0.5rem;margin-top:0.75rem;flex-wrap:wrap;">
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnFromMyLocation">My location</button>
+        <button type="button" class="tms-btn tms-btn--primary" id="btnGetRoute">Get shortest path</button>
+      </div>
+      <p id="routeInfo" class="tms-mono" style="margin-top:0.5rem;font-size:0.8rem;"></p>
+
+      <h2 class="tms-section-title" style="margin-top:1.25rem;">YOLO Detection Upload</h2>
+      <select class="tms-input" id="ai-feed-type" style="margin-bottom:0.5rem;">
+        <option value="satellite">Satellite</option>
+        <option value="cctv">CCTV</option>
+        <option value="lane">Lane</option>
       </select>
-      <input type="file" id="ai-upload" accept="image/*" />
-      <div id="ai-result" style="margin-top:10px; color:#00ffcc;">
-        No data yet
-      </div>
-      <img id="preview-image" style="width:100%; max-height:300px; object-fit:contain; margin-top:10px;" />
-      <button type="button" class="btn-logout" id="btnLogout">Logout</button>
-    </nav>
-    <div class="live">
-      <span class="live-dot"></span>
-      Real-time
-    </div>
-  </header>
-
-  <div class="stats-bar">
-    <span class="stat">City-wide: <strong id="statJunctions">—</strong> junctions</span>
-    <span class="stat">Vehicles (5m): <strong id="statVehicles">—</strong></span>
-    <span class="stat">Congestion: <strong id="statCongestion">—</strong></span>
-    <span class="stat">Accidents found: <strong id="statAccidents">—</strong></span>
-    <span class="stat">Emergency: <strong id="statEmergency">—</strong></span>
-    <span class="stat">Updated: <strong id="lastUpdate">—</strong></span>
-  </div>
-
-  <div class="layout">
-    <aside class="sidebar">
-      <div class="tabs">
-        <button class="tab active" data-tab="map">Map</button>
-        <button class="tab" data-tab="accidents">Accidents</button>
-        <button class="tab" data-tab="route">Shortest path</button>
-        <button class="tab" data-tab="emergency">Emergency</button>
-        <button class="tab" data-tab="congestion">Congestion</button>
-      </div>
-
-      <div id="panelMap" class="panel">
-        <h3>Map & navigation</h3>
-        <p class="empty-msg">Switch between <strong>Map</strong>, <strong>Satellite</strong>, and <strong>Hybrid</strong> (satellite + labels) using the buttons on the map. See accidents (red), emergency vehicles (blue), your location (green), and shortest path. Use "My location" for GPS.</p>
-        <button type="button" class="btn secondary" id="btnMyLocation" style="margin-top: 0.5rem;">📍 Use my location (GPS)</button>
-      </div>
-
-      <div id="panelAccidents" class="panel hidden">
-        <h3>Accidents found</h3>
-        <p class="empty-msg">All reported incidents in the network. Click to zoom on map.</p>
-        <div id="accidentsList"></div>
-      </div>
-
-      <div id="panelRoute" class="panel hidden">
-        <h3>Shortest path (GPS navigation)</h3>
-        <div class="input-group">
-          <label>From (start)</label>
-          <input type="text" id="routeFrom" placeholder="Address or use My Location">
-        </div>
-        <div class="input-group">
-          <label>To (destination)</label>
-          <input type="text" id="routeTo" placeholder="Address or click map">
-        </div>
-        <button type="button" class="btn secondary" id="btnFromMyLocation">Use my location as start</button>
-        <button type="button" class="btn" id="btnGetRoute" style="margin-top: 0.5rem;">Get shortest path</button>
-        <div id="routeSummary" class="route-summary hidden"></div>
-      </div>
-
-      <div id="panelEmergency" class="panel hidden">
-        <h3>Emergency vehicles</h3>
-        <p class="empty-msg">Live positions. We prioritize clearing routes for them to reduce overall congestion.</p>
-        <div id="emergencyList"></div>
-      </div>
-
-      <div id="panelCongestion" class="panel hidden">
-        <h3>Congestion (city-wide)</h3>
-        <p class="empty-msg">Road segments by congestion level. Focus on red zones to improve flow for everyone.</p>
-        <div id="congestionList"></div>
-      </div>
+      <input type="file" id="ai-upload" accept="image/*" class="tms-input">
+      <img id="preview-image" alt="Preview">
+      <p id="ai-result" class="tms-mono" style="margin-top:0.5rem;font-size:0.85rem;">No live data available</p>
     </aside>
-
-    <div class="map-wrap">
+    <section class="tms-mgmt-map">
       <div id="map"></div>
-      <div class="map-type-control" id="mapTypeControl">
-        <button type="button" data-layer="street" class="active">Map</button>
-        <button type="button" data-layer="satellite">Satellite</button>
-        <button type="button" data-layer="hybrid">Hybrid</button>
-      </div>
-      <div class="map-legend">
-        <span><span class="dot accident"></span> Accident</span>
-        <span><span class="dot emergency"></span> Emergency</span>
-        <span><span class="dot you"></span> You</span>
-        <span><span class="dot route"></span> Shortest path</span>
-      </div>
-    </div>
+    </section>
   </div>
 
-  <footer>
-    Traffic Management — System-wide congestion control • Accidents, emergency vehicles, shortest path • Simulated real-time data • GPS supported
-  </footer>
-
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/geo-config.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/observability-widget.js"></script>
   <script>
-    (function() {
-      const OSRM_BASE = 'https://router.project-osrm.org/route/v1/driving';
-      const DEFAULT_CENTER = [28.6139, 77.2090];
-      const DEFAULT_ZOOM = 12;
+  (function () {
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'dashboard' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+    TMSObservability.mount('#tmsObsRoot');
 
-      let map, userMarker, routeLayer, accidentMarkers = [], emergencyMarkers = [], congestionLayer = null;
-      let myLatLng = null;
-      let accidents = [];
-      let emergencyVehicles = [];
-      let roadCongestion = [];
+    var map, userMarker, routeLayer, overlayLayer;
+    var myLatLng = null;
 
-      const mapEl = document.getElementById('map');
-      const tabBtns = document.querySelectorAll('.tab');
-      const panels = document.querySelectorAll('.panel');
+    function initMap(center) {
+      var lat = center && center.lat != null ? center.lat : 0;
+      var lng = center && center.lng != null ? center.lng : 0;
+      var zoom = center && center.source === 'cameras' ? 13 : 2;
+      map = L.map('map').setView([lat, lng], zoom);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap', maxZoom: 19,
+      }).addTo(map);
+      routeLayer = L.layerGroup().addTo(map);
+      overlayLayer = L.layerGroup().addTo(map);
+      map.on('click', function (e) {
+        document.getElementById('routeTo').value = e.latlng.lat.toFixed(5) + ', ' + e.latlng.lng.toFixed(5);
+      });
+    }
 
-      function initMap() {
-        map = L.map('map').setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+    function renderStats(d) {
+      if (!d) return;
+      var agent = d.agent || {};
+      var html = '';
+      html += statRow('Traffic level', agent.trafficLevel);
+      html += statRow('Vehicle count', agent.vehicleCount);
+      html += statRow('Emergency', agent.emergency ? 'Active' : 'None');
+      html += statRow('Open lanes', d.summary && d.summary.openLanes);
+      html += statRow('Priority vehicles', d.summary && d.summary.priorityCount);
+      html += statRow('Avg congestion', d.summary && d.summary.avgCongestion != null ? Math.round(d.summary.avgCongestion * 100) + '%' : null);
+      document.getElementById('networkStats').innerHTML = html || '<div class="tms-empty-state">No live data available</div>';
+    }
 
-        var attr = '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> | &copy; <a href="https://www.esri.com/">ESRI</a> | &copy; <a href="https://carto.com/">CARTO</a>';
+    function statRow(label, val) {
+      if (val == null || val === '') return '';
+      return '<div class="tms-stat-row"><span>' + label + '</span><strong>' + val + '</strong></div>';
+    }
 
-        var street = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-          attribution: attr,
-          maxZoom: 19
+    function renderOverlays(d) {
+      if (!overlayLayer) return;
+      overlayLayer.clearLayers();
+      if (!d) return;
+      (d.congestion || []).forEach(function (seg) {
+        if (seg.lat1 == null) return;
+        var color = (seg.level || 0) >= 0.7 ? '#EF4444' : (seg.level || 0) >= 0.4 ? '#F59E0B' : '#10B981';
+        L.polyline([[seg.lat1, seg.lng1], [seg.lat2, seg.lng2]], { color: color, weight: 5, opacity: 0.6 }).addTo(overlayLayer);
+      });
+      (d.priorityVehicles || []).forEach(function (v) {
+        if (v.lat == null) return;
+        L.circleMarker([v.lat, v.lng], { radius: 8, color: '#EF4444', fillColor: '#EF4444', fillOpacity: 0.8 })
+          .bindPopup(v.type || 'Emergency').addTo(overlayLayer);
+      });
+      TMSApi.cameras().then(function (res) {
+        (res.data && res.data.cameras || []).forEach(function (cam) {
+          L.circleMarker([cam.lat, cam.lng], { radius: 6, color: '#2563EB', fillColor: '#2563EB', fillOpacity: 0.7 })
+            .bindPopup(cam.name || cam.id).addTo(overlayLayer);
         });
+      });
+    }
 
-        var satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-          attribution: attr,
-          maxZoom: 19
-        });
-
-        var labels = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
-          attribution: attr,
-          maxZoom: 20
-        });
-
-        var hybrid = L.layerGroup([satellite, labels]);
-
-        var baseLayers = {
-          street: street,
-          satellite: satellite,
-          hybrid: hybrid
-        };
-
-        street.addTo(map);
-        currentBaseLayer = 'street';
-
-        document.getElementById('mapTypeControl').querySelectorAll('button').forEach(function(btn) {
-          btn.addEventListener('click', function() {
-            var layer = this.dataset.layer;
-            if (layer === currentBaseLayer) return;
-            if (currentBaseLayer === 'hybrid') {
-              map.removeLayer(satellite);
-              map.removeLayer(labels);
-            } else {
-              map.removeLayer(baseLayers[currentBaseLayer]);
-            }
-            if (layer === 'hybrid') {
-              satellite.addTo(map);
-              labels.addTo(map);
-            } else {
-              map.addLayer(baseLayers[layer]);
-            }
-            currentBaseLayer = layer;
-            document.querySelectorAll('.map-type-control button').forEach(function(b) { b.classList.remove('active'); });
-            this.classList.add('active');
-          });
-        });
-
-        routeLayer = L.layerGroup().addTo(map);
-
-        map.on('click', function(e) {
-          var lat = e.latlng.lat.toFixed(5);
-          var lng = e.latlng.lng.toFixed(5);
-          document.getElementById('routeTo').value = lat + ', ' + lng;
-        });
-      }
-
-      var currentBaseLayer = 'street';
-
-      function addAccidents() {
-        const base = DEFAULT_CENTER;
-        accidents = [
-          { id: 1, lat: base[0] + 0.02, lng: base[1] - 0.03, severity: 'Moderate', desc: 'Two-vehicle collision', time: '5 min ago', addr: 'Near Sector 18' },
-          { id: 2, lat: base[0] - 0.015, lng: base[1] + 0.02, severity: 'Minor', desc: 'Fender bender', time: '12 min ago', addr: 'Ring Road exit' },
-          { id: 3, lat: base[0] + 0.01, lng: base[1] + 0.015, severity: 'Major', desc: 'Multi-vehicle', time: '2 min ago', addr: 'Highway junction' }
-        ];
-        accidentMarkers.forEach(m => map.removeLayer(m));
-        accidentMarkers = [];
-        accidents.forEach(a => {
-          const icon = L.divIcon({
-            className: 'accident-marker',
-            html: '<div style="width:24px;height:24px;background:#ff5252;border:2px solid #fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>',
-            iconSize: [24, 24],
-            iconAnchor: [12, 12]
-          });
-          const m = L.marker([a.lat, a.lng], { icon }).addTo(map);
-          m.bindPopup('<b>Accident found</b><br>' + a.desc + '<br><small>' + a.addr + ' • ' + a.severity + ' • ' + a.time + '</small>');
-          m.accidentId = a.id;
-          accidentMarkers.push(m);
-          m.on('click', () => { document.getElementById('panelAccidents').scrollIntoView(); });
-        });
-        renderAccidentsList();
-      }
-
-      function renderAccidentsList() {
-        const list = document.getElementById('accidentsList');
-        list.innerHTML = accidents.map(a => `
-          <div class="accident-card" data-id="${a.id}">
-            <strong>${a.desc}</strong><br>
-            <span class="time">${a.addr} • ${a.time}</span>
-            <div class="severity">${a.severity}</div>
-          </div>
-        `).join('');
-        list.querySelectorAll('.accident-card').forEach(el => {
-          el.addEventListener('click', () => {
-            const id = parseInt(el.dataset.id, 10);
-            const acc = accidents.find(x => x.id === id);
-            if (acc) { map.setView([acc.lat, acc.lng], 16); }
-          });
-        });
-      }
-
-      function addEmergencyVehicles() {
-        const base = DEFAULT_CENTER;
-        emergencyVehicles = [
-          { id: 'AMB-01', type: 'Ambulance', lat: base[0] + 0.01, lng: base[1] - 0.01, status: 'En route' },
-          { id: 'POL-02', type: 'Police', lat: base[0] - 0.008, lng: base[1] + 0.012, status: 'At scene' },
-          { id: 'FR-03', type: 'Fire', lat: base[0] + 0.018, lng: base[1] + 0.008, status: 'En route' }
-        ];
-        emergencyMarkers.forEach(m => map.removeLayer(m));
-        emergencyMarkers = [];
-        emergencyVehicles.forEach(v => {
-          const icon = L.divIcon({
-            className: 'emergency-marker',
-            html: '<div style="width:20px;height:20px;background:#448aff;border:2px solid #fff;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>',
-            iconSize: [20, 20],
-            iconAnchor: [10, 10]
-          });
-          const m = L.marker([v.lat, v.lng], { icon }).addTo(map);
-          m.bindPopup('<b>' + v.id + '</b> ' + v.type + '<br><small>' + v.status + '</small>');
-          emergencyMarkers.push(m);
-        });
-        renderEmergencyList();
-      }
-
-      function renderEmergencyList() {
-        document.getElementById('emergencyList').innerHTML = emergencyVehicles.map(v => `
-          <div class="emergency-card">
-            <span class="id">${v.id}</span> — ${v.type}<br>
-            <small class="time">${v.status}</small>
-          </div>
-        `).join('');
-      }
-
-      function addCongestion() {
-        const base = DEFAULT_CENTER;
-        roadCongestion = [
-          { name: 'Ring Road (North)', pct: 78, lat1: base[0]+0.03, lng1: base[1]-0.04, lat2: base[0]+0.03, lng2: base[1]+0.04 },
-          { name: 'Main Ave', pct: 45, lat1: base[0]-0.02, lng1: base[1], lat2: base[0]+0.02, lng2: base[1] },
-          { name: 'Sector 18 Link', pct: 92, lat1: base[0], lng1: base[1]-0.02, lat2: base[0]+0.015, lng2: base[1]+0.02 },
-          { name: 'Highway E', pct: 32, lat1: base[0]-0.025, lng1: base[1]+0.02, lat2: base[0]+0.01, lng2: base[1]+0.025 },
-          { name: 'Central Blvd', pct: 61, lat1: base[0]-0.01, lng1: base[1]-0.025, lat2: base[0]+0.02, lng2: base[1]-0.01 }
-        ];
-        if (congestionLayer) map.removeLayer(congestionLayer);
-        const lines = roadCongestion.map(r => {
-          const color = r.pct >= 70 ? '#ff5252' : r.pct >= 40 ? '#ffab00' : '#00c853';
-          return L.polyline([[r.lat1, r.lng1], [r.lat2, r.lng2]], { color, weight: 6, opacity: 0.8 });
-        });
-        congestionLayer = L.layerGroup(lines).addTo(map);
-        const list = document.getElementById('congestionList');
-        list.innerHTML = roadCongestion.map(r => `
-          <div class="congestion-item ${r.pct >= 70 ? 'high' : r.pct >= 40 ? 'med' : 'low'}">
-            <span>${r.name}</span>
-            <span class="pct">${r.pct}%</span>
-          </div>
-        `).join('');
-      }
-
-      function updateStats() {
-        document.getElementById('statJunctions').textContent = '24';
-        document.getElementById('statVehicles').textContent = '3,102';
-        document.getElementById('statCongestion').textContent = '38%';
-        document.getElementById('statAccidents').textContent = String(accidents.length);
-        document.getElementById('statEmergency').textContent = String(emergencyVehicles.length);
-        document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();
-      }
-
-      function getRoute(from, to, callback) {
-        const url = `${OSRM_BASE}/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
-        fetch(url)
-          .then(r => r.json())
-          .then(data => {
-            if (data.code !== 'Ok' || !data.routes || !data.routes[0]) {
-              callback(null, 'Route not found or service unavailable.');
-              return;
-            }
-            const route = data.routes[0];
-            const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
-            const dist = (route.distance / 1000).toFixed(1);
-            const dur = Math.round(route.duration / 60);
-            callback({ coords, dist, dur }, null);
-          })
-          .catch(() => callback(null, 'Network error. Try again.'));
-      }
-
-      function drawRoute(coords, dist, dur) {
-        routeLayer.clearLayers();
-        const line = L.polyline(coords, { color: '#00c853', weight: 5, opacity: 0.9 });
-        routeLayer.addLayer(line);
-        map.fitBounds(line.getBounds(), { padding: [30, 30] });
-        const sum = document.getElementById('routeSummary');
-        sum.innerHTML = '<span class="dist">' + dist + ' km</span> • <span class="dur">~' + dur + ' min</span>';
-        sum.classList.remove('hidden');
-      }
-
-      function requestGeolocation(cb) {
-        if (!navigator.geolocation) {
-          cb(null, 'GPS not supported by your browser.');
-          return;
+    function loadCombined() {
+      TMSApi.ai.combined().then(function (res) {
+        if (res.ok && res.data) {
+          renderStats(res.data);
+          renderOverlays(res.data);
         }
-        navigator.geolocation.getCurrentPosition(
-          pos => cb([pos.coords.latitude, pos.coords.longitude], null),
-          err => cb(null, err.message || 'Unable to get location.')
-        );
-      }
+      });
+    }
 
-      document.getElementById('btnMyLocation').addEventListener('click', function() {
-        const btn = this;
-        btn.disabled = true;
-        btn.textContent = 'Getting location…';
-        requestGeolocation((latlng, err) => {
-          btn.disabled = false;
-          btn.textContent = '📍 Use my location (GPS)';
-          if (err) { alert(err); return; }
-          myLatLng = latlng;
+    function parseCoords(s) {
+      var nums = String(s || '').split(/[\s,]+/).map(Number).filter(function (n) { return !isNaN(n); });
+      return nums.length >= 2 ? { lat: nums[0], lng: nums[1] } : null;
+    }
+
+    document.getElementById('btnFromMyLocation').addEventListener('click', function () {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        myLatLng = [pos.coords.latitude, pos.coords.longitude];
+        document.getElementById('routeFrom').value = myLatLng[0].toFixed(5) + ', ' + myLatLng[1].toFixed(5);
+        if (map) {
           if (userMarker) map.removeLayer(userMarker);
-          userMarker = L.marker(latlng, {
-            icon: L.divIcon({
-              className: 'user-marker',
-              html: '<div style="width:18px;height:18px;background:#00c853;border:2px solid #fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>',
-              iconSize: [18, 18],
-              iconAnchor: [9, 9]
-            })
-          }).addTo(map);
-          map.setView(latlng, 16);
-          document.getElementById('routeFrom').value = latlng[0].toFixed(5) + ', ' + latlng[1].toFixed(5);
-        });
-      });
-
-      document.getElementById('btnFromMyLocation').addEventListener('click', function() {
-        if (myLatLng) {
-          document.getElementById('routeFrom').value = myLatLng[0].toFixed(5) + ', ' + myLatLng[1].toFixed(5);
-          return;
+          userMarker = L.marker(myLatLng).addTo(map);
+          map.setView(myLatLng, 15);
         }
-        requestGeolocation((latlng, err) => {
-          if (err) { alert(err); return; }
-          myLatLng = latlng;
-          document.getElementById('routeFrom').value = latlng[0].toFixed(5) + ', ' + latlng[1].toFixed(5);
-          if (!userMarker) {
-            userMarker = L.marker(latlng, {
-              icon: L.divIcon({
-                className: 'user-marker',
-                html: '<div style="width:18px;height:18px;background:#00c853;border:2px solid #fff;border-radius:50%;"></div>',
-                iconSize: [18, 18],
-                iconAnchor: [9, 9]
-              })
-            }).addTo(map);
-          } else userMarker.setLatLng(latlng);
-        });
       });
+    });
 
-      document.getElementById('btnGetRoute').addEventListener('click', function() {
-        const fromStr = document.getElementById('routeFrom').value.trim();
-        const toStr = document.getElementById('routeTo').value.trim();
-        if (!fromStr || !toStr) {
-          alert('Please enter both start and destination (or use My location and click map for destination).');
-          return;
-        }
-        const parse = s => {
-          const nums = s.split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
-          if (nums.length >= 2) return { lat: nums[0], lng: nums[1] };
-          return null;
-        };
-        const from = parse(fromStr) || (myLatLng && { lat: myLatLng[0], lng: myLatLng[1] });
-        const to = parse(toStr);
-        if (!from || !to) {
-          alert('Could not read coordinates. Use "lat, lng" or set My location and click map for destination.');
-          return;
-        }
-        const btn = this;
-        btn.disabled = true;
-        btn.textContent = 'Finding path…';
-        getRoute(from, to, (result, err) => {
-          btn.disabled = false;
-          btn.textContent = 'Get shortest path';
-          if (err) { alert(err); return; }
-          drawRoute(result.coords, result.dist, result.dur);
-        });
-      });
-
-      tabBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-          const tab = btn.dataset.tab;
-          tabBtns.forEach(b => b.classList.toggle('active', b === btn));
-          panels.forEach(p => {
-            const id = 'panel' + tab.charAt(0).toUpperCase() + tab.slice(1);
-            p.classList.toggle('hidden', p.id !== id);
-          });
-        });
-      });
-
-      function simulateRealTime() {
-        emergencyVehicles.forEach(v => {
-          v.lat += (Math.random() - 0.5) * 0.002;
-          v.lng += (Math.random() - 0.5) * 0.002;
-        });
-        emergencyMarkers.forEach((m, i) => {
-          const v = emergencyVehicles[i];
-          if (v) m.setLatLng([v.lat, v.lng]);
-        });
-        roadCongestion.forEach(r => {
-          r.pct = Math.max(10, Math.min(95, r.pct + (Math.random() - 0.48) * 8));
-        });
-        addCongestion();
-        updateStats();
+    document.getElementById('btnGetRoute').addEventListener('click', function () {
+      var from = parseCoords(document.getElementById('routeFrom').value) ||
+        (myLatLng ? { lat: myLatLng[0], lng: myLatLng[1] } : null);
+      var to = parseCoords(document.getElementById('routeTo').value);
+      if (!from || !to) {
+        document.getElementById('routeInfo').textContent = 'Enter valid coordinates.';
+        return;
       }
-
-      initMap();
-      addAccidents();
-      addEmergencyVehicles();
-      addCongestion();
-      updateStats();
-      setInterval(updateStats, 2000);
-      setInterval(simulateRealTime, 5000);
-      document.getElementById("ai-upload").addEventListener("change", function(e) {
-        const file = e.target.files[0];
-        if (!file) return;
-
-        // SHOW IMAGE PREVIEW
-        const preview = document.getElementById("preview-image");
-        if (preview) preview.src = URL.createObjectURL(file);
-
-        const formData = new FormData();
-        formData.append("image", file);
-        const feedType = (document.getElementById("ai-feed-type") || {}).value || "satellite";
-        const url = window.location.origin + "/detect-json?type=" + encodeURIComponent(feedType);
-        fetch(url, {
-          method: "POST",
-          body: formData,
-          credentials: "include"
-        })
-        .then(res => res.json().then(data => ({ ok: res.ok, data })))
-        .then(({ ok, data }) => {
-          console.log("FULL AI DATA:", data);
-          if (!ok && data && data.error) {
-            document.getElementById("ai-result").innerText = "AI error: " + data.error;
-            document.getElementById("ai-result").style.color = "#ffab00";
-            return;
-          }
-          displayResult(data);
-        })
-        .catch(err => {
-          console.error("AI Error:", err);
-          document.getElementById("ai-result").innerText = "AI request failed (is the server running?)";
-          document.getElementById("ai-result").style.color = "#ff5252";
-        });
-      });
-      function displayResult(data) {
-        const el = document.getElementById("ai-result");
-        el.style.color = "#00ffcc";
-        if (data && data.error) {
-          el.innerText = "AI error: " + data.error;
-          el.style.color = "#ffab00";
+      var url = 'https://router.project-osrm.org/route/v1/driving/' + from.lng + ',' + from.lat + ';' + to.lng + ',' + to.lat + '?overview=full&geometries=geojson';
+      fetch(url).then(function (r) { return r.json(); }).then(function (data) {
+        if (!data.routes || !data.routes.length) {
+          document.getElementById('routeInfo').textContent = 'No route found.';
           return;
         }
-        const vehicles =
-          (data && typeof data.vehicle_count === 'number')
-            ? data.vehicle_count
-            : (data && data.cctv && data.cctv.detections ? data.cctv.detections.length : 0);
-
-        const level =
-          (data && typeof data.traffic_level === 'string')
-            ? data.traffic_level
-            : (vehicles > 20 ? "HIGH" : vehicles > 10 ? "MEDIUM" : "LOW");
-
-        el.innerText =
-          `Vehicles: ${vehicles} | Traffic: ${level}`;
-      }
-    })();
-    (function authAndNav() {
-      if (!window.location.pathname || window.location.pathname === '/login.html') return;
-      fetch(window.location.origin + '/api/me', { credentials: 'include' }).then(function(r) { if (r.status === 401) window.location.href = '/login.html'; }).catch(function() { window.location.href = '/login.html'; });
-      document.getElementById('btnLogout').addEventListener('click', function() {
-        fetch(window.location.origin + '/api/logout', { method: 'POST', credentials: 'include' }).then(function() { window.location.href = '/login.html'; });
+        var route = data.routes[0];
+        routeLayer.clearLayers();
+        var coords = route.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
+        L.polyline(coords, { color: '#2563EB', weight: 5 }).addTo(routeLayer);
+        map.fitBounds(L.latLngBounds(coords));
+        document.getElementById('routeInfo').textContent = (route.distance / 1000).toFixed(2) + ' km, ~' + Math.round(route.duration / 60) + ' min';
+      }).catch(function () {
+        document.getElementById('routeInfo').textContent = 'Routing service unavailable.';
       });
-    })();
+    });
+
+    document.getElementById('ai-upload').addEventListener('change', function (e) {
+      var file = e.target.files[0];
+      if (!file) return;
+      var preview = document.getElementById('preview-image');
+      preview.src = URL.createObjectURL(file);
+      preview.classList.add('visible');
+      var formData = new FormData();
+      formData.append('image', file);
+      var feedType = document.getElementById('ai-feed-type').value;
+      TMSApi.detectJson(feedType, formData).then(function (res) {
+        var el = document.getElementById('ai-result');
+        if (!res.ok || !res.data) {
+          el.textContent = 'No live data available';
+          return;
+        }
+        var d = res.data;
+        if (d.error) { el.textContent = d.error; return; }
+        el.textContent = 'Vehicles: ' + (d.vehicle_count != null ? d.vehicle_count : '—') + ' | Traffic: ' + (d.traffic_level || '—');
+      }).catch(function () {
+        document.getElementById('ai-result').textContent = 'AI request failed.';
+      });
+    });
+
+    TMSGeo.resolveCenter({ skipGps: true }).then(function (center) {
+      initMap(center);
+      loadCombined();
+      setInterval(loadCombined, 5000);
+    });
+  })();
   </script>
 </body>
 </html>

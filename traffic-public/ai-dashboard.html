@@ -3,274 +3,157 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI Dashboard — Traffic Management System</title>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg: #0c0e11;
-      --card: #161a1f;
-      --card-hover: #1e2329;
-      --green: #22c55e;
-      --amber: #eab308;
-      --red: #ef4444;
-      --blue: #3b82f6;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --border: #334155;
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; line-height: 1.5; }
-    header {
-      padding: 0.75rem 1.25rem;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-    }
-    .logo { display: flex; align-items: center; gap: 0.5rem; }
-    .logo h1 { font-size: 1.1rem; font-weight: 700; }
-    .nav-links { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-    .nav-links a { color: var(--muted); text-decoration: none; font-size: 0.85rem; padding: 0.4rem 0.6rem; border-radius: 6px; transition: color 0.2s, background 0.2s; }
-    .nav-links a:hover { color: var(--blue); background: var(--card-hover); }
-    .nav-links a.active { color: var(--blue); font-weight: 500; }
-    .nav-links .btn-logout { margin-left: 0.5rem; padding: 0.35rem 0.6rem; background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; font-size: 0.8rem; cursor: pointer; font-family: inherit; }
-    .nav-links .btn-logout:hover { border-color: var(--red); color: var(--red); }
-    main { max-width: 1000px; margin: 0 auto; padding: 1.5rem 1.25rem; }
-    .page-title { font-size: 1.5rem; margin-bottom: 0.5rem; }
-    .page-desc { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.5rem; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; }
-    .card h3 { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
-    .card .value { font-size: 1.5rem; font-weight: 700; }
-    .card .value.green { color: var(--green); }
-    .card .value.blue { color: var(--blue); }
-    .card .value.amber { color: var(--amber); }
-    .list { margin-top: 1rem; }
-    .list-item { padding: 0.5rem 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
-    .list-item:last-child { border-bottom: none; }
-    .decision-item { padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
-    .decision-item:last-child { border-bottom: none; }
-    .decision-item.emergency { color: var(--red); }
-    .decision-item.high { color: var(--amber); }
-    .decision-meta { font-size: 0.75rem; color: var(--muted); margin-top: 0.15rem; }
-    .agent-badge { display: inline-block; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.1rem 0.35rem; border-radius: 4px; background: var(--card-hover); color: var(--muted); margin-right: 0.35rem; }
-    .reasoning-text { font-size: 0.9rem; color: var(--text); line-height: 1.55; }
-    .warning-item { color: var(--amber); font-size: 0.85rem; padding: 0.35rem 0; border-bottom: 1px solid var(--border); }
-    .voice-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
-    .voice-row input { flex: 1; min-width: 180px; padding: 0.45rem 0.6rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 0.85rem; }
-    .voice-btn { padding: 0.45rem 0.7rem; background: var(--blue); color: #fff; border: none; border-radius: 6px; font-size: 0.8rem; cursor: pointer; font-family: inherit; }
-    .voice-btn.secondary { background: var(--card-hover); color: var(--text); border: 1px solid var(--border); }
-    .voice-response { margin-top: 0.5rem; font-size: 0.85rem; color: var(--green); }
-  </style>
+  <title>AI Dashboard — Traffic AI Platform</title>
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/animations.css">
+  <link rel="stylesheet" href="/public/css/pages.css">
 </head>
-<body>
-  <header>
-    <div class="logo">🚦 <h1>Traffic Management System</h1></div>
-    <nav class="nav-links">
-      <a href="/traffic-dashboard.html">Dashboard</a>
-      <a href="/traffic-management.html">City Map</a>
-      <a href="/index.html">Public Control</a>
-      <a href="/ai-dashboard.html" class="active">AI Dashboard</a>
-      <button type="button" class="btn-logout" id="btnLogout">Logout</button>
-    </nav>
-  </header>
-  <main>
-    <h1 class="page-title">AI Dashboard</h1>
-    <p class="page-desc">Autonomous multi-agent AI framework — YOLO, agentic decisions, LLM reasoning, and predictive traffic control.</p>
-    <div class="cards">
-      <div class="card">
-        <h3>Open lanes</h3>
-        <div class="value blue" id="openLanes">—</div>
+<body class="tms-app tms-platform tms-bg-gradient">
+  <div id="tmsNavRoot"></div>
+  <div id="tmsObsRoot"></div>
+  <main class="tms-main tms-platform__main tms-animate-in">
+    <div class="tms-page-header">
+      <h1 class="tms-page-title">AI Dashboard</h1>
+      <p class="tms-page-desc">Multi-agent decisions, LLM reasoning, predictive warnings, and RL signal optimization.</p>
+    </div>
+
+    <div class="tms-grid tms-grid--auto" style="margin-bottom:1.25rem;">
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Open Lanes</span><span class="tms-stat-value tms-stat-value--primary" id="openLanes">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Priority Vehicles</span><span class="tms-stat-value tms-stat-value--warning" id="priorityCount">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Avg Congestion</span><span class="tms-stat-value" id="avgCongestion">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Reliability</span><span class="tms-stat-value tms-stat-value--success" id="reliability">—</span></div>
+    </div>
+
+    <div class="tms-grid tms-grid--2">
+      <div class="tms-card"><h3>AI Reasoning</h3><div id="llmReasoning" class="tms-empty-state">No live data available</div><div id="llmProvider" class="tms-mono" style="margin-top:0.5rem;"></div></div>
+      <div class="tms-card"><h3>Multi-Agent Coordination</h3><div id="multiAgentList"><div class="tms-empty-state">No live data available</div></div></div>
+      <div class="tms-card"><h3>Live Agent Decisions</h3><div id="aiDecisionsList"><div class="tms-empty-state">No live data available</div></div><div id="agentSummary" class="tms-mono" style="margin-top:0.5rem;"></div></div>
+      <div class="tms-card"><h3>Predictive Congestion</h3><div id="predictiveWarnings"><div class="tms-empty-state">No live data available</div></div></div>
+      <div class="tms-card"><h3>RL Signal Optimization</h3><div id="rlSignalInfo" class="tms-empty-state">No live data available</div></div>
+      <div class="tms-card"><h3>Lane Status</h3><div id="lanesList"><div class="tms-empty-state">No live data available</div></div></div>
+      <div class="tms-card" style="grid-column:1/-1;">
+        <h3>Voice AI Operator</h3>
+        <p class="tms-mono" style="margin-bottom:0.5rem;">Try: "Where am I?" or "Which area has highest congestion?"</p>
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+          <input class="tms-input" type="text" id="voiceInput" placeholder="Ask the traffic operator…" style="flex:1;min-width:200px;">
+          <button type="button" class="tms-btn tms-btn--primary" id="btnVoiceAsk">Ask</button>
+          <button type="button" class="tms-btn tms-btn--secondary" id="btnVoiceMic">Mic</button>
+        </div>
+        <div id="voiceResponse" style="margin-top:0.5rem;color:var(--success);font-size:0.85rem;"></div>
       </div>
-      <div class="card">
-        <h3>Priority vehicles</h3>
-        <div class="value amber" id="priorityCount">—</div>
-      </div>
-      <div class="card">
-        <h3>Avg. congestion</h3>
-        <div class="value green" id="avgCongestion">—</div>
-      </div>
-      <div class="card">
-        <h3>Reliability</h3>
-        <div class="value green" id="reliability">—</div>
-      </div>
-    </div>
-    <div class="card list" style="margin-top: 1rem;">
-      <h3>AI Reasoning</h3>
-      <div id="llmReasoning" class="reasoning-text">Analyzing traffic network…</div>
-      <div class="decision-meta" id="llmProvider"></div>
-    </div>
-    <div class="card list" style="margin-top: 1rem;">
-      <h3>Live Agent Decisions</h3>
-      <div id="aiDecisionsList">Loading agent recommendations…</div>
-      <div class="decision-meta" id="agentSummary"></div>
-      <div id="multiAgentList" class="decision-meta" style="margin-top:0.5rem;"></div>
-    </div>
-    <div class="card list" style="margin-top: 1rem;">
-      <h3>Predictive Traffic Warnings</h3>
-      <div id="predictiveWarnings">Loading forecasts…</div>
-    </div>
-    <div class="card list" style="margin-top: 1rem;">
-      <h3>Voice Assistant</h3>
-      <p class="decision-meta">Try: “Which area has highest congestion?” or “Show emergency alerts”</p>
-      <div class="voice-row">
-        <input type="text" id="voiceInput" placeholder="Ask the traffic operator…">
-        <button type="button" class="voice-btn" id="btnVoiceAsk">Ask</button>
-        <button type="button" class="voice-btn secondary" id="btnVoiceMic">🎤 Mic</button>
-      </div>
-      <div class="voice-response" id="voiceResponse"></div>
-    </div>
-    <div class="card list" style="margin-top: 1rem;">
-      <h3>RL Signal (experimental)</h3>
-      <div id="rlSignalInfo" class="decision-meta">—</div>
-    </div>
-    <div class="card list" style="margin-top: 1rem;">
-      <h3>Lane status (AI)</h3>
-      <div id="lanesList">Loading…</div>
     </div>
   </main>
+
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/observability-widget.js"></script>
   <script>
-    (function() {
-      var API_BASE = window.location.origin;
-      function authAndNav() {
-        if (!window.location.pathname || window.location.pathname === '/login.html') return;
-        fetch(API_BASE + '/api/me', { credentials: 'include' }).then(function(r) { if (r.status === 401) window.location.href = '/login.html'; }).catch(function() { window.location.href = '/login.html'; });
-        document.getElementById('btnLogout').addEventListener('click', function() {
-          fetch(API_BASE + '/api/logout', { method: 'POST', credentials: 'include' }).then(function() { window.location.href = '/login.html'; });
-        });
-      }
-      function renderDecisions(d) {
-        var el = document.getElementById('aiDecisionsList');
-        var meta = document.getElementById('agentSummary');
-        if (!el) return;
-        var lines = d.panel && d.panel.length ? d.panel : [];
-        if (!lines.length && d.decisions && d.decisions.length) {
-          lines = d.decisions.map(function(x) { return x.recommendation || x.decision; });
-        }
-        if (!lines.length && d.agent) {
-          lines = [d.agent.decision, d.agent.recommendation].filter(Boolean);
-        }
-        if (!lines.length) {
-          el.textContent = 'No active decisions — monitoring traffic.';
-          if (meta) meta.textContent = '';
-          return;
-        }
-        el.innerHTML = lines.map(function(line, i) {
-          var dec = (d.decisions || [])[i];
-          var cls = dec && dec.emergency ? 'decision-item emergency' : (dec && dec.priority === 'high' ? 'decision-item high' : 'decision-item');
-          var badge = dec && dec.agent ? '<span class="agent-badge">' + dec.agent + '</span>' : '';
-          return '<div class="' + cls + '">' + badge + line + '</div>';
-        }).join('');
-        if (meta && d.agent) {
-          meta.textContent = 'Level: ' + (d.agent.trafficLevel || '—') +
-            (d.agent.emergency ? ' • Emergency active' : '') +
-            (d.agent.vehicleCount != null ? ' • Vehicles: ' + d.agent.vehicleCount : '');
-        }
-      }
-      function renderLlm(d) {
-        var el = document.getElementById('llmReasoning');
-        var prov = document.getElementById('llmProvider');
-        if (el && d.llm) {
-          el.textContent = d.llm.reasoning || 'No reasoning available.';
-          if (prov) prov.textContent = 'Provider: ' + (d.llm.provider || 'template') +
-            (d.langchain && d.langchain.conclusion ? ' • LangChain: ' + d.langchain.conclusion : '');
-        }
-      }
-      function renderMultiAgent(d) {
-        var el = document.getElementById('multiAgentList');
-        if (!el || !d.multiAgent) return;
-        var items = d.multiAgent.panel || [];
-        if (!items.length) { el.textContent = ''; return; }
-        el.innerHTML = '<strong>Coordination:</strong> ' + items.slice(0, 4).join(' • ');
-      }
-      function renderPredictive(d) {
-        var el = document.getElementById('predictiveWarnings');
-        if (!el) return;
-        var w = d.predictiveWarnings || [];
-        if (!w.length) { el.textContent = 'No preventive warnings at this time.'; return; }
-        el.innerHTML = w.map(function(x) {
-          return '<div class="warning-item">' + (x.name || x.segmentId) + ' — ' + x.level + '% — ' + (x.warning || '') + '</div>';
-        }).join('');
-      }
-      function renderRl(d) {
-        var el = document.getElementById('rlSignalInfo');
-        if (!el || !d.rlSignal) return;
-        var r = d.rlSignal;
-        el.textContent = (r.message || ('Green ' + (r.green_seconds || '—') + 's @ ' + (r.junction_id || 'junction'))) +
-          ' (' + (r.algorithm || 'RL') + ')';
-      }
-      function speakText(t) {
-        if (!window.speechSynthesis || !t) return;
-        var u = new SpeechSynthesisUtterance(t);
-        u.rate = 1;
-        window.speechSynthesis.speak(u);
-      }
-      function askVoice(text) {
-        fetch(API_BASE + '/api/ai/voice', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: text })
-        }).then(function(r) { return r.json(); }).then(function(d) {
-          var el = document.getElementById('voiceResponse');
-          if (el) el.textContent = d.response || 'No response.';
-          if (d.speak) speakText(d.response);
-        }).catch(function() {
-          document.getElementById('voiceResponse').textContent = 'Voice service unavailable.';
-        });
-      }
-      function loadAi() {
-        fetch(API_BASE + '/api/ai/combined', { credentials: 'include' }).then(function(r) { return r.json(); }).then(function(d) {
-          if (d.summary) {
-            document.getElementById('openLanes').textContent = d.summary.openLanes || '—';
-            document.getElementById('priorityCount').textContent = d.summary.priorityCount || '—';
-            document.getElementById('avgCongestion').textContent = (d.summary.avgCongestion != null ? (Number(d.summary.avgCongestion) * 100).toFixed(0) + '%' : '—');
-            document.getElementById('reliability').textContent = d.summary.reliability || '—';
-          }
-          renderLlm(d);
-          renderDecisions(d);
-          renderMultiAgent(d);
-          renderPredictive(d);
-          renderRl(d);
-          var panel = d.multiAgent && d.multiAgent.panel && d.multiAgent.panel.length ? d.multiAgent.panel : (d.panel || []);
-          if (panel.length) {
-            var combined = panel.concat((d.decisions || []).map(function(x) { return x.message || x.recommendation; }).filter(Boolean));
-            document.getElementById('aiDecisionsList').innerHTML = combined.slice(0, 8).map(function(line) {
-              return '<div class="decision-item">' + line + '</div>';
-            }).join('');
-          }
-          if (d.lanes && d.lanes.length) {
-            document.getElementById('lanesList').innerHTML = d.lanes.map(function(j) {
-              return '<div class="list-item">' + (j.name || j.junctionId) + ': ' + (j.lanes || []).filter(function(l) { return l.state === 'open'; }).length + ' open</div>';
-            }).join('');
-          }
-        }).catch(function() {
-          document.getElementById('lanesList').textContent = 'Unable to load AI data.';
-          document.getElementById('aiDecisionsList').textContent = 'Unable to load AI decisions.';
-        });
-      }
-      authAndNav();
-      loadAi();
-      setInterval(loadAi, 5000);
-      document.getElementById('btnVoiceAsk').addEventListener('click', function() {
-        var t = document.getElementById('voiceInput').value.trim();
-        if (t) askVoice(t);
+  (function () {
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'ai-dashboard' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+    TMSObservability.mount('#tmsObsRoot');
+
+    function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+
+    function render(d) {
+      if (!d) return;
+      TMSData.renderMetric(document.getElementById('openLanes'), d.summary && d.summary.openLanes);
+      TMSData.renderMetric(document.getElementById('priorityCount'), d.summary && d.summary.priorityCount);
+      TMSData.renderMetric(document.getElementById('avgCongestion'),
+        d.summary && d.summary.avgCongestion != null ? Math.round(Number(d.summary.avgCongestion) * 100) + '%' : null);
+      TMSData.renderMetric(document.getElementById('reliability'), d.summary && d.summary.reliability);
+
+      var reasoning = d.llm && d.llm.reasoning;
+      TMSData.renderMetric(document.getElementById('llmReasoning'), reasoning || null);
+      document.getElementById('llmProvider').textContent = d.llm ? 'Provider: ' + (d.llm.provider || 'template') : '';
+
+      var ma = d.multiAgent && d.multiAgent.panel;
+      TMSData.renderList(document.getElementById('multiAgentList'), ma, function (t) {
+        return '<div style="padding:0.35rem 0;font-size:0.85rem;">' + esc(t) + '</div>';
       });
-      document.getElementById('btnVoiceMic').addEventListener('click', function() {
-        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) { document.getElementById('voiceResponse').textContent = 'Speech recognition not supported in this browser.'; return; }
-        var rec = new SR();
-        rec.lang = 'en-IN';
-        rec.onresult = function(e) {
-          var t = e.results[0][0].transcript;
-          document.getElementById('voiceInput').value = t;
-          askVoice(t);
-        };
-        rec.start();
+
+      var lines = d.panel && d.panel.length ? d.panel : (d.decisions || []).map(function (x) { return x.recommendation || x.decision; });
+      TMSData.renderList(document.getElementById('aiDecisionsList'), lines.filter(Boolean), function (line, i) {
+        var dec = (d.decisions || [])[i];
+        var cls = dec && dec.emergency ? 'color:var(--danger)' : '';
+        return '<div style="padding:0.4rem 0;border-bottom:1px solid var(--border-light);font-size:0.85rem;' + cls + '">' + esc(line) + '</div>';
       });
-    })();
+
+      if (d.agent) {
+        document.getElementById('agentSummary').textContent =
+          'Level: ' + (d.agent.trafficLevel || '—') +
+          (d.agent.emergency ? ' · Emergency active' : '') +
+          (d.agent.vehicleCount != null ? ' · Vehicles: ' + d.agent.vehicleCount : '');
+      }
+
+      TMSData.renderList(document.getElementById('predictiveWarnings'), d.predictiveWarnings || [], function (w) {
+        return '<div style="padding:0.35rem 0;color:var(--warning);font-size:0.85rem;">' + esc(w.warning || w.name) + '</div>';
+      });
+
+      var rl = d.rlSignal;
+      if (rl && rl.green_seconds != null) {
+        document.getElementById('rlSignalInfo').textContent = 'Green ' + rl.green_seconds + 's @ ' + (rl.junction_id || 'junction') + ' (' + (rl.algorithm || 'RL') + ')';
+        document.getElementById('rlSignalInfo').classList.remove('tms-empty-state');
+      } else {
+        TMSData.renderMetric(document.getElementById('rlSignalInfo'), null);
+      }
+
+      TMSData.renderList(document.getElementById('lanesList'), d.lanes || [], function (j) {
+        var open = (j.lanes || []).filter(function (l) { return l.state === 'open'; }).length;
+        return '<div style="padding:0.35rem 0;font-size:0.85rem;">' + esc(j.name || j.junctionId) + ': ' + open + ' open</div>';
+      });
+    }
+
+    function load() {
+      TMSApi.ai.combined().then(function (res) { if (res.ok) render(res.data); });
+    }
+    load();
+    setInterval(load, 5000);
+
+    function speakText(t) {
+      if (!window.speechSynthesis || !t) return;
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(t));
+    }
+
+    function isLocationQuery(q) {
+      return /where am i|my location|coordinates|get coordinates|my coordinates/i.test(q);
+    }
+
+    document.getElementById('btnVoiceAsk').addEventListener('click', function () {
+      var t = document.getElementById('voiceInput').value.trim();
+      if (!t) return;
+      var out = document.getElementById('voiceResponse');
+      if (isLocationQuery(t)) {
+        if (!navigator.geolocation) { out.textContent = 'Geolocation is not supported.'; return; }
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          out.textContent = 'Latitude: ' + pos.coords.latitude.toFixed(6) + '\nLongitude: ' + pos.coords.longitude.toFixed(6);
+        }, function (err) {
+          out.textContent = 'Location unavailable: ' + err.message;
+        });
+        return;
+      }
+      TMSApi.ai.voice(t).then(function (res) {
+        out.textContent = (res.data && res.data.response) || 'No live data available';
+        if (res.data && res.data.speak) speakText(res.data.response);
+      }).catch(function () { out.textContent = 'Voice service unavailable.'; });
+    });
+
+    document.getElementById('btnVoiceMic').addEventListener('click', function () {
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { document.getElementById('voiceResponse').textContent = 'Speech recognition not supported.'; return; }
+      var rec = new SR();
+      rec.lang = 'en-IN';
+      rec.onresult = function (e) {
+        var t = e.results[0][0].transcript;
+        document.getElementById('voiceInput').value = t;
+        document.getElementById('btnVoiceAsk').click();
+      };
+      rec.start();
+    });
+  })();
   </script>
 </body>
 </html>
