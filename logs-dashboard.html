@@ -14,22 +14,48 @@
   <div id="tmsObsRoot"></div>
   <main class="tms-main tms-animate-in">
     <div class="tms-page-header">
-      <h1 class="tms-page-title">Observability Logs</h1>
-      <p class="tms-page-desc">Centralized monitoring dashboard — full log pipeline ships in Phase 7.</p>
+      <h1 class="tms-page-title">Observability &amp; Logs</h1>
+      <p class="tms-page-desc">Service health, API monitoring, agent status, error tracking, and event stream.</p>
     </div>
-    <div class="tms-card">
-      <h3>Event Stream</h3>
-      <div id="logsStream" class="tms-empty-state tms-empty-state--center" style="padding:2rem;">No live data available</div>
+
+    <div class="tms-grid tms-grid--auto" style="margin-bottom:1.25rem;">
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Platform</span><span class="tms-stat-value" id="monPlatform">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Flask / YOLO</span><span class="tms-stat-value" id="monFlask">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Active Agents</span><span class="tms-stat-value tms-stat-value--success" id="monAgents">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Error Count</span><span class="tms-stat-value tms-stat-value--warning" id="monErrors">—</span></div>
+    </div>
+
+    <div class="tms-grid tms-grid--2">
+      <div class="tms-card">
+        <h3>Service Health</h3>
+        <div id="monServices"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-card">
+        <h3>Agent Monitoring</h3>
+        <div id="monAgentHealth"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-card" style="grid-column:1/-1;">
+        <h3>Event Stream</h3>
+        <div id="logsStream"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-card" style="grid-column:1/-1;">
+        <h3>Error Tracking</h3>
+        <div id="errorStream"><div class="tms-empty-state">No errors recorded</div></div>
+      </div>
     </div>
   </main>
+
   <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
   <script src="/public/js/auth.js"></script>
   <script src="/public/js/nav.js"></script>
   <script src="/public/js/observability-widget.js"></script>
+  <script src="/public/js/logs-dashboard.js"></script>
   <script>
     TMSNav.mountNav('#tmsNavRoot', { activeId: 'logs' });
     TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
     TMSObservability.mount('#tmsObsRoot');
+    TMSLogsDashboard.init();
   </script>
 </body>
 </html>

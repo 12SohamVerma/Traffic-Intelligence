@@ -29,6 +29,8 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 | CCTV | `/index.html` |
 | AI Dashboard | `/public/ai-dashboard.html` |
 | City Map | `/traffic-management.html` |
+| AI Operations Center | `/ai-operations-center.html` |
+| AI View (alias) | `/ai-view.html` → AI Operations Center |
 | Logs | `/logs-dashboard.html` |
 
 ---
@@ -45,7 +47,7 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 | **5** | **Spatial Intelligence & Voice Operations** | **Complete** | **`checkpoint-phase-5-complete`** |
 | **6A** | **Multi-Agent Expansion + GPS routing restore** | **Complete** | **`checkpoint-phase-6A-complete`** |
 | **6B** | **LLM Reasoning & LangChain Integration** | **Complete** | **`checkpoint-phase-6B-complete`** |
-| 7 | CI/CD + monitoring, logs dashboard | Planned | — |
+| **7** | **Nav restore + CI/CD + Observability** | **Complete** | **`checkpoint-phase-7-complete`** |
 | 8 | Performance optimization | Planned | — |
 
 ### Phase 5 deliverables (complete)
@@ -56,6 +58,16 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 - GPS nearby intelligence on Digital Twin + Command Center
 - Voice entity selection zooms map / globe
 - Report: [`docs/PHASE-5-SPATIAL-VOICE-REPORT.md`](docs/PHASE-5-SPATIAL-VOICE-REPORT.md)
+
+### Phase 7 deliverables (complete)
+
+- Navigation restored: City Map, Public Control, AI Operations Center (8 nav items)
+- City Map: quick actions, layer controls, voice navigation, location search
+- AI Operations Center: multi-agent, LLM, LangChain, timeline, confidence scores
+- Monitoring: `traffic-backend/monitoring.js`, `/api/monitoring/*`
+- Logs dashboard: service health, agent monitoring, error tracking
+- CI/CD: `.github/workflows/ci.yml` (Node + Python + frontend validation)
+- Reports: [`docs/NAV-RESTORE-REPORT.md`](docs/NAV-RESTORE-REPORT.md), [`docs/PHASE-7-CI-CD-REPORT.md`](docs/PHASE-7-CI-CD-REPORT.md)
 
 ### Phase 6B deliverables (complete)
 
@@ -81,7 +93,8 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 
 ```powershell
 git checkout ui-redesign
-git reset --hard checkpoint-phase-6B-complete  # restore Phase 6B
+git reset --hard checkpoint-phase-7-complete  # restore Phase 7
+git reset --hard checkpoint-phase-6B-complete  # undo Phase 7
 git reset --hard checkpoint-phase-6A-complete  # undo Phase 6B
 git reset --hard checkpoint-phase-5-complete   # undo Phase 6A entirely
 git reset --hard checkpoint-phase-4-complete   # back to Phase 4

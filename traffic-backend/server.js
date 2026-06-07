@@ -10,6 +10,7 @@ const { runAgenticDecisions } = require('./traffic_agent');
 const { explainTraffic, answerVoiceCommand } = require('./traffic_llm');
 const { coordinateAgents } = require('./multi_agent_coordinator');
 const { runLangChainWorkflow, runRlSignal, runLlmPython, isAvailable: advancedAiAvailable } = require('./advanced_ai_bridge');
+const monitoring = require('./monitoring');
 const axios = require('axios');
 
 const PYTHON_AI_BASE = (process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect').replace(/\/detect(\?.*)?$/i, '');
@@ -71,6 +72,14 @@ app.get('/index.html', (req, res) => {
 
 app.get('/ai-dashboard.html', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'traffic-public', 'ai-dashboard.html'));
+});
+
+app.get('/ai-operations-center.html', (req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'ai-operations-center.html'));
+});
+
+app.get('/ai-view.html', (req, res) => {
+  res.redirect(302, '/ai-operations-center.html');
 });
 
 app.get('/sw.js', (req, res) => {
@@ -307,6 +316,38 @@ body{margin:0;background:#111;color:#0f0;font-family:monospace;display:flex;alig
 // Health
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });
+});
+
+app.get('/api/monitoring/health', async (req, res) => {
+  try {
+    const health = await monitoring.probeServices();
+    res.json(health);
+  } catch (err) {
+    monitoring.pushLog('error', 'monitoring', err.message || String(err));
+    res.status(500).json({ status: 'error', message: err.message });
+  }
+});
+
+app.get('/api/monitoring/logs', (req, res) => {
+  const limit = Number(req.query.limit) || 100;
+  const level = req.query.level;
+  res.json(monitoring.getLogs({ limit, level }));
+});
+
+app.get('/api/monitoring/errors', (req, res) => {
+  const limit = Number(req.query.limit) || 50;
+  res.json(monitoring.getErrors(limit));
+});
+
+app.get('/api/monitoring/agents', (req, res) => {
+  res.json(monitoring.getAgentMonitoring());
+});
+
+app.get('/api/monitoring/summary', async (req, res) => {
+  if (!monitoring.getMonitoringSummary().health) {
+    await monitoring.probeServices();
+  }
+  res.json(monitoring.getMonitoringSummary());
 });
 
 // Rotating sample frames by feed type (independent indices).
@@ -628,6 +669,7 @@ function getCombinedFrame() {
   const now = new Date().toISOString();
   const agent = getAgenticDecisions();
   const multi = getMultiAgentFrame();
+  monitoring.recordAgentSnapshot(multi);
   const predictiveWarnings = (congestionSegments || [])
     .filter((s) => (s.level || 0) >= 0.6)
     .map((s) => ({
@@ -966,6 +1008,11 @@ function simulateAnimalDetection() {
 
 setInterval(simulateAnimalDetection, 25000 + Math.random() * 20000);
 
+monitoring.pushLog('info', 'system', 'Traffic backend starting');
+setInterval(() => { monitoring.probeServices().catch(() => {}); }, 30000);
+monitoring.probeServices().catch(() => {});
+
 server.listen(PORT, () => {
   console.log(`Traffic backend running at http://localhost:${PORT}`);
+  monitoring.pushLog('info', 'system', `Server listening on port ${PORT}`);
 });

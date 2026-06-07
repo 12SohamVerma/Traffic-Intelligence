@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Operations Center — Traffic AI Platform</title>
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/animations.css">
+  <link rel="stylesheet" href="/public/css/pages.css">
+</head>
+<body class="tms-app tms-platform tms-bg-gradient">
+  <div id="tmsNavRoot"></div>
+  <div id="tmsObsRoot"></div>
+  <main class="tms-main tms-platform__main tms-animate-in">
+    <div class="tms-page-header">
+      <h1 class="tms-page-title">AI Operations Center</h1>
+      <p class="tms-page-desc">Multi-agent monitor, coordinator decisions, LLM reasoning, LangChain workflow, and decision traceability.</p>
+    </div>
+
+    <div class="tms-grid tms-grid--auto" style="margin-bottom:1.25rem;">
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Active Agents</span><span class="tms-stat-value tms-stat-value--success" id="opsActiveAgents">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Coordination</span><span class="tms-stat-value" id="opsCoordStatus">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Top Confidence</span><span class="tms-stat-value tms-stat-value--primary" id="opsTopConf">—</span></div>
+      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">LLM Provider</span><span class="tms-stat-value" id="opsLlmProvider">—</span></div>
+    </div>
+
+    <section id="multiAgentDashboardRoot" style="margin-bottom:1.25rem;"></section>
+
+    <div class="tms-grid tms-grid--2">
+      <div class="tms-card">
+        <h3>LangChain Workflow</h3>
+        <div id="opsLangchain"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-card">
+        <h3>LLM Reasoning</h3>
+        <div id="opsLlmReasoning" class="tms-empty-state">No live data available</div>
+        <div id="opsLlmMeta" class="tms-mono" style="margin-top:0.5rem;font-size:0.75rem;"></div>
+      </div>
+      <div class="tms-card">
+        <h3>AI Timeline</h3>
+        <div id="opsTimeline"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-card">
+        <h3>Confidence Scores</h3>
+        <div id="opsConfidence"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+      <div class="tms-card" style="grid-column:1/-1;">
+        <h3>Voice Operations</h3>
+        <div id="voiceOpsRoot"></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/geo-config.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/observability-widget.js"></script>
+  <script src="/public/js/s2-spatial.js"></script>
+  <script src="/public/js/spatial-intelligence.js"></script>
+  <script src="/public/js/routing-service.js"></script>
+  <script src="/public/js/voice-operations.js"></script>
+  <script src="/public/js/multi-agent-dashboard.js"></script>
+  <script src="/public/js/ai-operations-center.js"></script>
+  <script>
+  (function () {
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'ai-operations' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+    TMSObservability.mount('#tmsObsRoot');
+    TMSVoiceOps.mount('#voiceOpsRoot', {
+      onNavigate: function (dest) {
+        if (dest) window.location.href = '/traffic-management.html?nav=' + encodeURIComponent(dest.lat + ',' + dest.lng);
+      },
+    });
+    var maUi = TMSMultiAgent.mountSection('#multiAgentDashboardRoot');
+    TMSAIOps.init({ multiAgentUi: maUi });
+  })();
+  </script>
+</body>
+</html>

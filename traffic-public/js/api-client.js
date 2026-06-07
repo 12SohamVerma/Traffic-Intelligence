@@ -86,6 +86,21 @@
     dataFreshness: function () { return request('/api/data-freshness'); },
     roadClosures: function () { return request('/api/road-closures'); },
 
+    monitoring: {
+      health: function () { return request('/api/monitoring/health'); },
+      logs: function (opts) {
+        opts = opts || {};
+        var q = '?limit=' + encodeURIComponent(opts.limit || 100);
+        if (opts.level) q += '&level=' + encodeURIComponent(opts.level);
+        return request('/api/monitoring/logs' + q);
+      },
+      errors: function (limit) {
+        return request('/api/monitoring/errors?limit=' + encodeURIComponent(limit || 50));
+      },
+      agents: function () { return request('/api/monitoring/agents'); },
+      summary: function () { return request('/api/monitoring/summary'); },
+    },
+
     detectJson: function (type, formData) {
       return request('/detect-json?type=' + encodeURIComponent(type), { method: 'POST', body: formData });
     },

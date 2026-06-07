@@ -1,0 +1,73 @@
+name: Traffic Platform CI
+
+on:
+  push:
+    branches: [ui-redesign, main]
+  pull_request:
+    branches: [ui-redesign, main]
+
+jobs:
+  node-validate:
+    name: Node Build Validation
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: traffic-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: traffic-backend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Syntax check — core modules
+        run: |
+          node --check server.js
+          node --check multi_agent_coordinator.js
+          node --check traffic_llm.js
+          node --check monitoring.js
+          node --check agents/llm_agent.js
+      - name: Coordinator smoke test
+        run: node -e "const c=require('./multi_agent_coordinator'); const r=c.coordinateAgents({congestion:[],priorityVehicles:[],summary:{avgCongestion:'0.3'}}); if(!r.recommendations) process.exit(1);"
+
+  python-validate:
+    name: Python Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile Python modules
+        run: python scripts/validate-python.py
+
+  frontend-validate:
+    name: Frontend Asset Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify required pages exist
+        run: |
+          test -f traffic-management.html
+          test -f ai-operations-center.html
+          test -f ai-command-center.html
+          test -f traffic-digital-twin.html
+          test -f logs-dashboard.html
+          test -f traffic-public/js/nav.js
+          test -f traffic-public/js/city-map.js
+      - name: Nav items include City Map
+        run: node -e "const fs=require('fs'); const n=fs.readFileSync('traffic-public/js/nav.js','utf8'); if(!n.includes('traffic-management.html')||!n.includes('City Map')) process.exit(1);"
+
+  deploy-readiness:
+    name: Deployment Workflow Check
+    runs-on: ubuntu-latest
+    needs: [node-validate, python-validate, frontend-validate]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deployment manifest present
+        run: test -f .github/workflows/ci.yml

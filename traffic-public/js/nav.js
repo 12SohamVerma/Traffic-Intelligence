@@ -1,30 +1,35 @@
 /**
- * Unified command navigation (Phase 4)
+ * Unified command navigation (Phase 4 + nav restore)
  */
 (function (global) {
   'use strict';
 
   var NAV_ITEMS = [
-    { href: '/traffic-dashboard.html',    label: 'Dashboard',           id: 'dashboard' },
-    { href: '/ai-command-center.html',    label: 'AI Command Center',   id: 'command-center' },
-    { href: '/traffic-digital-twin.html', label: 'Traffic Digital Twin', id: 'digital-twin', primary: true },
-    { href: '/index.html',                label: 'CCTV',                id: 'cctv' },
-    { href: '/ai-dashboard.html',         label: 'AI Dashboard',        id: 'ai-dashboard' },
-    { href: '/logs-dashboard.html',       label: 'Logs',                id: 'logs' },
+    { href: '/traffic-dashboard.html',      label: 'Dashboard',            id: 'dashboard' },
+    { href: '/traffic-management.html',   label: 'City Map',             id: 'city-map' },
+    { href: '/index.html',                  label: 'Public Control',       id: 'public-control' },
+    { href: '/ai-dashboard.html',           label: 'AI Dashboard',         id: 'ai-dashboard' },
+    { href: '/ai-command-center.html',      label: 'AI Command Center',    id: 'command-center' },
+    { href: '/traffic-digital-twin.html',   label: 'Traffic Digital Twin', id: 'digital-twin', primary: true },
+    { href: '/ai-operations-center.html',   label: 'AI Operations Center', id: 'ai-operations' },
+    { href: '/logs-dashboard.html',         label: 'Logs',                 id: 'logs' },
   ];
+
+  var PATH_MAP = {
+    'traffic-dashboard.html': 'dashboard',
+    'traffic-management.html': 'city-map',
+    'index.html': 'public-control',
+    'ai-dashboard.html': 'ai-dashboard',
+    'ai-command-center.html': 'command-center',
+    'traffic-digital-twin.html': 'digital-twin',
+    'ai-operations-center.html': 'ai-operations',
+    'ai-view.html': 'ai-operations',
+    'logs-dashboard.html': 'logs',
+  };
 
   function getActiveId() {
     var path = (global.location.pathname || '').replace(/^\//, '');
-    var map = {
-      'traffic-dashboard.html': 'dashboard',
-      'ai-command-center.html': 'command-center',
-      'traffic-digital-twin.html': 'digital-twin',
-      'index.html': 'cctv',
-      'ai-dashboard.html': 'ai-dashboard',
-      'logs-dashboard.html': 'logs',
-      'traffic-management.html': 'dashboard',
-    };
-    return map[path] || null;
+    return PATH_MAP[path] || null;
   }
 
   function renderNav(container, options) {
@@ -78,6 +83,7 @@
 
   global.TMSNav = {
     NAV_ITEMS: NAV_ITEMS,
+    PATH_MAP: PATH_MAP,
     getActiveId: getActiveId,
     renderNav: renderNav,
     mountNav: mountNav,
