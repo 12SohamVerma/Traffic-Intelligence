@@ -1,0 +1,101 @@
+/**
+ * API client — wraps existing backend endpoints (Phase 1)
+ * No new endpoints. No fabricated data.
+ */
+(function (global) {
+  'use strict';
+
+  var API_BASE = global.location ? global.location.origin : '';
+
+  function request(path, options) {
+    options = options || {};
+    var url = path.indexOf('http') === 0 ? path : API_BASE + path;
+    var init = {
+      method: options.method || 'GET',
+      credentials: 'include',
+      headers: Object.assign({ 'Accept': 'application/json' }, options.headers || {}),
+    };
+    if (options.body !== undefined) {
+      if (options.body instanceof FormData) {
+        init.body = options.body;
+      } else {
+        init.headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(options.body);
+      }
+    }
+    return fetch(url, init).then(function (res) {
+      if (options.raw) return res;
+      var ct = res.headers.get('content-type') || '';
+      if (ct.indexOf('application/json') >= 0) {
+        return res.json().then(function (data) {
+          return { ok: res.ok, status: res.status, data: data };
+        });
+      }
+      if (options.blob) {
+        return res.blob().then(function (blob) {
+          return { ok: res.ok, status: res.status, data: blob };
+        });
+      }
+      return { ok: res.ok, status: res.status, data: null };
+    });
+  }
+
+  var api = {
+    base: API_BASE,
+
+    health: function () { return request('/api/health'); },
+    me: function () { return request('/api/me'); },
+    login: function (username, password) {
+      return request('/api/login', { method: 'POST', body: { username: username, password: password } });
+    },
+    logout: function () { return request('/api/logout', { method: 'POST' }); },
+
+    cameras: function () { return request('/api/cameras'); },
+    cameraFrame: function (id) { return request('/api/camera/' + id + '/frame', { raw: true }); },
+    camerasRtsp: function () { return request('/api/cameras/rtsp'); },
+
+    location: {
+      post: function (payload) { return request('/api/location', { method: 'POST', body: payload }); },
+      get: function (userId) { return request('/api/location?userId=' + encodeURIComponent(userId || 'user')); },
+    },
+
+    ai: {
+      combined: function () { return request('/api/ai/combined'); },
+      decisions: function () { return request('/api/ai/decisions'); },
+      reasoning: function () { return request('/api/ai/reasoning'); },
+      multiAgent: function () { return request('/api/ai/multi-agent'); },
+      rlSignal: function () { return request('/api/ai/rl-signal'); },
+      voice: function (text) { return request('/api/ai/voice', { method: 'POST', body: { text: text } }); },
+      lanes: function () { return request('/api/ai/lanes'); },
+      priority: function () { return request('/api/ai/priority'); },
+      congestion: function () { return request('/api/ai/congestion'); },
+    },
+
+    route: {
+      profile: function (profile, from, to) {
+        return request('/api/route/' + profile + '?from=' + from + '&to=' + to);
+      },
+      multi: function (profile, waypoints) {
+        return request('/api/route/multi', { method: 'POST', body: { profile: profile, waypoints: waypoints } });
+      },
+      optimize: function (waypoints) {
+        return request('/api/route/optimize', { method: 'POST', body: { waypoints: waypoints } });
+      },
+    },
+
+    dataFreshness: function () { return request('/api/data-freshness'); },
+    roadClosures: function () { return request('/api/road-closures'); },
+
+    detectJson: function (type, formData) {
+      return request('/detect-json?type=' + encodeURIComponent(type), { method: 'POST', body: formData });
+    },
+
+    detectImageUrl: function (type, params) {
+      var q = 'type=' + encodeURIComponent(type);
+      if (params && params.rtsp_url) q += '&rtsp_url=' + encodeURIComponent(params.rtsp_url);
+      return API_BASE + '/detect-image?' + q + '&_=' + Date.now();
+    },
+  };
+
+  global.TMSApi = api;
+})(typeof window !== 'undefined' ? window : globalThis);

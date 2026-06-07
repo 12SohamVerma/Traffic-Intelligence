@@ -1,0 +1,10 @@
+{
+  "label": null,
+  "center": null,
+  "externalTrafficApi": {
+    "enabled": false,
+    "provider": null,
+    "endpoint": null,
+    "note": "External traffic APIs are disabled by default. Enable only with a configured adapter at deploy time."
+  }
+}
