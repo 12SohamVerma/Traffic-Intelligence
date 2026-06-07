@@ -1,30 +1,28 @@
 /**
- * Unified navigation component (Phase 1)
- * Digital Twin is marked as primary operational dashboard.
+ * Unified command navigation (Phase 4)
  */
 (function (global) {
   'use strict';
 
   var NAV_ITEMS = [
-    { href: '/traffic-dashboard.html',       label: 'Overview',        id: 'overview' },
-    { href: '/traffic-digital-twin.html',    label: 'Digital Twin',    id: 'digital-twin', primary: true },
-    { href: '/traffic-management.html',      label: 'City Map',        id: 'city-map' },
-    { href: '/index.html',                   label: 'Public Control',  id: 'public-control' },
-    { href: '/ai-dashboard.html',              label: 'AI Dashboard',    id: 'ai-dashboard' },
-    { href: '/ai-command-center.html',       label: 'Command Center',  id: 'command-center' },
-    { href: '/logs-dashboard.html',          label: 'Logs',            id: 'logs' },
+    { href: '/traffic-dashboard.html',    label: 'Dashboard',           id: 'dashboard' },
+    { href: '/ai-command-center.html',    label: 'AI Command Center',   id: 'command-center' },
+    { href: '/traffic-digital-twin.html', label: 'Traffic Digital Twin', id: 'digital-twin', primary: true },
+    { href: '/index.html',                label: 'CCTV',                id: 'cctv' },
+    { href: '/ai-dashboard.html',         label: 'AI Dashboard',        id: 'ai-dashboard' },
+    { href: '/logs-dashboard.html',       label: 'Logs',                id: 'logs' },
   ];
 
   function getActiveId() {
     var path = (global.location.pathname || '').replace(/^\//, '');
     var map = {
-      'traffic-dashboard.html': 'overview',
-      'traffic-digital-twin.html': 'digital-twin',
-      'traffic-management.html': 'city-map',
-      'index.html': 'public-control',
-      'ai-dashboard.html': 'ai-dashboard',
+      'traffic-dashboard.html': 'dashboard',
       'ai-command-center.html': 'command-center',
+      'traffic-digital-twin.html': 'digital-twin',
+      'index.html': 'cctv',
+      'ai-dashboard.html': 'ai-dashboard',
       'logs-dashboard.html': 'logs',
+      'traffic-management.html': 'dashboard',
     };
     return map[path] || null;
   }
@@ -41,7 +39,7 @@
     html += '<span class="tms-nav__brand-icon" aria-hidden="true">🚦</span>';
     html += '<span>' + brandLabel + '</span>';
     html += '</a>';
-    html += '<nav class="tms-nav__links" aria-label="Main navigation">';
+    html += '<nav class="tms-nav__links" aria-label="Command navigation">';
 
     NAV_ITEMS.forEach(function (item) {
       var cls = 'tms-nav__link';

@@ -1,0 +1,116 @@
+/**
+ * Page extensions for unified platform (Phase 4)
+ * Uses Phase 1 tokens only — not a duplicate design system.
+ */
+
+/* Platform shell */
+.tms-platform { min-height: 100vh; display: flex; flex-direction: column; }
+.tms-platform__main { flex: 1; }
+
+/* Observability widget */
+.tms-obs-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 1.25rem;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.75rem;
+}
+.tms-obs-item { display: flex; align-items: center; gap: 0.35rem; color: var(--text-secondary); }
+.tms-obs-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.tms-obs-dot--ok { background: var(--success); }
+.tms-obs-dot--err { background: var(--danger); }
+.tms-obs-dot--pending { background: var(--warning); animation: tms-pulse 1.2s ease infinite; }
+
+/* Tabs (CCTV / public control) */
+.tms-tabs { display: flex; border-bottom: 1px solid var(--border); overflow-x: auto; background: var(--card); }
+.tms-tab {
+  padding: 0.65rem 1rem;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tms-tab:hover { color: var(--text); }
+.tms-tab--active { color: var(--primary); border-bottom-color: var(--primary); }
+.tms-view { display: none; padding: 1.25rem; max-width: 1200px; margin: 0 auto; width: 100%; }
+.tms-view--active { display: block; }
+
+/* CCTV — preserved layout */
+.cctv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+@media (max-width: 900px) { .cctv-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .cctv-grid { grid-template-columns: 1fr; } }
+.cctv-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+.cctv-card h4 { padding: 0.65rem 0.85rem; font-size: 0.82rem; border-bottom: 1px solid var(--border); font-weight: 600; }
+.cctv-card .feed { aspect-ratio: 16/10; background: #0f172a; position: relative; }
+.cctv-card .feed .live-badge {
+  position: absolute; top: 6px; left: 6px; z-index: 2;
+}
+.cctv-card.alert-flash { animation: tms-cctv-flash 1s ease; }
+@keyframes tms-cctv-flash {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 3px var(--danger); }
+}
+
+/* Combined cards */
+.tms-combined-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
+@media (max-width: 768px) { .tms-combined-grid { grid-template-columns: 1fr; } }
+.tms-combined-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; }
+.tms-combined-card h4 { font-size: 0.75rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.5rem; }
+
+/* Dashboard overview grid */
+.tms-dash-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+.tms-dash-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 1rem; }
+@media (max-width: 960px) { .tms-dash-grid { grid-template-columns: 1fr; } }
+
+/* Login */
+.tms-login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+.tms-login-card { max-width: 420px; width: 100%; }
+
+/* Map pages */
+.tms-map-full { height: calc(100vh - var(--nav-height) - 88px); min-height: 400px; border-radius: var(--radius); border: 1px solid var(--border); }
+.tms-map-sidebar-layout { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - var(--nav-height) - 88px); }
+@media (max-width: 900px) { .tms-map-sidebar-layout { grid-template-columns: 1fr; } }
+
+/* Alerts */
+.tms-alert-item {
+  background: var(--danger-light);
+  border-left: 3px solid var(--danger);
+  padding: 0.6rem 0.85rem;
+  margin-bottom: 0.5rem;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 0.85rem;
+}
+.tms-animal-banner {
+  position: fixed; top: var(--nav-height); left: 0; right: 0;
+  background: var(--danger); color: #fff; padding: 0.65rem 1rem;
+  text-align: center; font-weight: 600; z-index: 9999; display: none;
+}
+.tms-animal-banner.visible { display: block; }
+
+/* Meta bar under nav */
+.tms-meta-bar {
+  display: flex; gap: 1rem; flex-wrap: wrap; padding: 0.4rem 1.25rem;
+  font-size: 0.75rem; color: var(--text-secondary); background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.tms-meta-bar .acquired { color: var(--success); }
