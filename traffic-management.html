@@ -10,14 +10,68 @@
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
   <style>
-    .tms-mgmt-layout { display: grid; grid-template-columns: 320px 1fr; min-height: calc(100vh - var(--nav-height) - 88px); }
-    @media (max-width: 900px) { .tms-mgmt-layout { grid-template-columns: 1fr; } }
-    .tms-mgmt-sidebar { border-right: 1px solid var(--border); background: var(--card); overflow-y: auto; padding: 1rem; }
-    #map { width: 100%; height: 100%; min-height: 400px; }
-    .tms-mgmt-map { min-height: calc(100vh - var(--nav-height) - 88px); }
-    .tms-stat-row { display: flex; justify-content: space-between; padding: 0.4rem 0; font-size: 0.85rem; border-bottom: 1px solid var(--border-light); }
+    .tms-city-stats {
+      display: flex; flex-wrap: wrap; gap: 1rem; padding: 0.5rem 1.25rem;
+      background: var(--card); border-bottom: 1px solid var(--border); font-size: 0.8rem;
+    }
+    .tms-city-stats strong { color: var(--text); }
+    .tms-city-layout { display: flex; flex: 1; min-height: calc(100vh - var(--nav-height) - 88px); }
+    .tms-city-sidebar {
+      width: 320px; min-width: 280px; border-right: 1px solid var(--border);
+      background: var(--card); display: flex; flex-direction: column;
+    }
+    .tms-city-tabs { display: flex; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .tms-city-tab {
+      flex: 1; min-width: 72px; padding: 0.7rem 0.4rem; background: none; border: none;
+      color: var(--text-secondary); font-family: inherit; font-size: 0.78rem; font-weight: 500; cursor: pointer;
+    }
+    .tms-city-tab.active { color: var(--primary); border-bottom: 2px solid var(--primary); background: var(--bg); }
+    .tms-city-panel { flex: 1; overflow-y: auto; padding: 0.85rem 1rem; }
+    .tms-city-panel.hidden { display: none; }
+    .tms-city-panel h3 {
+      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-secondary); margin-bottom: 0.65rem;
+    }
+    .tms-city-map-wrap { flex: 1; position: relative; min-height: 400px; }
+    #map { width: 100%; height: 100%; min-height: calc(100vh - var(--nav-height) - 88px); }
+    .tms-map-type-control {
+      position: absolute; top: 0.75rem; right: 0.75rem; z-index: 500;
+      display: flex; gap: 0.25rem; background: rgba(255,255,255,0.92); border-radius: var(--radius-sm);
+      border: 1px solid var(--border); overflow: hidden;
+    }
+    .tms-map-type-control button {
+      border: none; background: none; padding: 0.35rem 0.6rem; font-size: 0.72rem; cursor: pointer; font-family: inherit;
+    }
+    .tms-map-type-control button.active { background: var(--primary); color: #fff; }
+    .tms-map-legend {
+      position: absolute; bottom: 0.75rem; left: 0.75rem; z-index: 500;
+      background: rgba(255,255,255,0.92); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 0.45rem 0.65rem; font-size: 0.72rem; display: flex; flex-wrap: wrap; gap: 0.65rem;
+    }
+    .tms-map-legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.2rem; }
+    .tms-map-legend .dot--accident { background: #EF4444; }
+    .tms-map-legend .dot--emergency { background: #2563EB; }
+    .tms-map-legend .dot--you { background: #10B981; }
+    .tms-map-legend .dot--route { background: #10B981; border-radius: 2px; width: 14px; height: 4px; vertical-align: middle; }
+    .tms-city-list-item {
+      display: block; width: 100%; text-align: left; padding: 0.5rem 0; border: none; border-bottom: 1px solid var(--border-light);
+      background: none; cursor: pointer; font-family: inherit; font-size: 0.82rem;
+    }
+    .tms-city-list-item:hover { color: var(--primary); }
+    .tms-city-list-item--static { cursor: default; }
+    .tms-route-user-dot {
+      width: 18px; height: 18px; background: #10B981; border: 2px solid #fff; border-radius: 50%;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    }
+    #routeSummary.hidden { display: none; }
+    #routeSummary { margin-top: 0.5rem; font-size: 0.85rem; font-weight: 600; color: var(--success); }
     #preview-image { max-width: 100%; border-radius: var(--radius-sm); margin-top: 0.5rem; display: none; }
     #preview-image.visible { display: block; }
+    .tms-city-footer {
+      padding: 0.45rem 1rem; font-size: 0.72rem; color: var(--text-secondary);
+      border-top: 1px solid var(--border); background: var(--bg-subtle);
+    }
+    @media (max-width: 900px) { .tms-city-layout { flex-direction: column; } .tms-city-sidebar { width: 100%; max-height: 280px; } }
   </style>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 </head>
@@ -25,36 +79,85 @@
   <div id="tmsNavRoot"></div>
   <div id="tmsObsRoot"></div>
 
-  <div class="tms-mgmt-layout tms-animate-in">
-    <aside class="tms-mgmt-sidebar">
-      <h2 class="tms-section-title">Network Stats</h2>
-      <div id="networkStats"><div class="tms-empty-state">No live data available</div></div>
-
-      <h2 class="tms-section-title" style="margin-top:1.25rem;">Routing</h2>
-      <label class="tms-label" for="routeFrom">From (lat, lng)</label>
-      <input class="tms-input" id="routeFrom" placeholder="lat, lng">
-      <label class="tms-label" for="routeTo" style="margin-top:0.5rem;">To (lat, lng)</label>
-      <input class="tms-input" id="routeTo" placeholder="lat, lng">
-      <div style="display:flex;gap:0.5rem;margin-top:0.75rem;flex-wrap:wrap;">
-        <button type="button" class="tms-btn tms-btn--secondary" id="btnFromMyLocation">My location</button>
-        <button type="button" class="tms-btn tms-btn--primary" id="btnGetRoute">Get shortest path</button>
-      </div>
-      <p id="routeInfo" class="tms-mono" style="margin-top:0.5rem;font-size:0.8rem;"></p>
-
-      <h2 class="tms-section-title" style="margin-top:1.25rem;">YOLO Detection Upload</h2>
-      <select class="tms-input" id="ai-feed-type" style="margin-bottom:0.5rem;">
-        <option value="satellite">Satellite</option>
-        <option value="cctv">CCTV</option>
-        <option value="lane">Lane</option>
-      </select>
-      <input type="file" id="ai-upload" accept="image/*" class="tms-input">
-      <img id="preview-image" alt="Preview">
-      <p id="ai-result" class="tms-mono" style="margin-top:0.5rem;font-size:0.85rem;">No live data available</p>
-    </aside>
-    <section class="tms-mgmt-map">
-      <div id="map"></div>
-    </section>
+  <div class="tms-city-stats tms-animate-in">
+    <span>City-wide: <strong id="statJunctions">—</strong> junctions</span>
+    <span>Vehicles: <strong id="statVehicles">—</strong></span>
+    <span>Congestion: <strong id="statCongestion">—</strong></span>
+    <span>Incidents: <strong id="statAccidents">—</strong></span>
+    <span>Emergency: <strong id="statEmergency">—</strong></span>
+    <span>Updated: <strong id="lastUpdate">—</strong></span>
   </div>
+
+  <div class="tms-city-layout tms-animate-in">
+    <aside class="tms-city-sidebar">
+      <div class="tms-city-tabs">
+        <button type="button" class="tms-city-tab active" data-city-tab="map">Map</button>
+        <button type="button" class="tms-city-tab" data-city-tab="accidents">Accidents</button>
+        <button type="button" class="tms-city-tab" data-city-tab="route">Shortest path</button>
+        <button type="button" class="tms-city-tab" data-city-tab="emergency">Emergency</button>
+        <button type="button" class="tms-city-tab" data-city-tab="congestion">Congestion</button>
+      </div>
+
+      <div class="tms-city-panel" data-city-panel="map" id="panelMap">
+        <h3>Map &amp; navigation</h3>
+        <p style="font-size:0.8rem;color:var(--text-secondary);line-height:1.45;">
+          Switch <strong>Map</strong>, <strong>Satellite</strong>, or <strong>Hybrid</strong> using map controls.
+          Overlays use live API data. Green marker = your GPS location. Green line = shortest path.
+        </p>
+        <button type="button" class="tms-btn tms-btn--secondary" id="btnMyLocation" style="margin-top:0.5rem;width:100%;">
+          📍 Use my location (GPS)
+        </button>
+      </div>
+
+      <div class="tms-city-panel hidden" data-city-panel="accidents" id="panelAccidents">
+        <h3>Incidents (API)</h3>
+        <div id="accidentsList"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+
+      <div class="tms-city-panel hidden" data-city-panel="route" id="panelRoute">
+        <h3>Shortest path (GPS navigation)</h3>
+        <label class="tms-label" for="routeFrom">From (lat, lng)</label>
+        <input class="tms-input" id="routeFrom" placeholder="Use GPS or enter coordinates">
+        <label class="tms-label" for="routeTo" style="margin-top:0.5rem;">To (destination)</label>
+        <input class="tms-input" id="routeTo" placeholder="Click map or enter coordinates">
+        <div style="display:flex;gap:0.5rem;margin-top:0.65rem;flex-wrap:wrap;">
+          <button type="button" class="tms-btn tms-btn--secondary" id="btnFromMyLocation">Use my location as start</button>
+          <button type="button" class="tms-btn tms-btn--primary" id="btnGetRoute">Get shortest path</button>
+        </div>
+        <div id="routeSummary" class="hidden"></div>
+        <p id="routeInfo" class="tms-mono" style="margin-top:0.5rem;font-size:0.8rem;"></p>
+      </div>
+
+      <div class="tms-city-panel hidden" data-city-panel="emergency" id="panelEmergency">
+        <h3>Emergency vehicles</h3>
+        <div id="emergencyList"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+
+      <div class="tms-city-panel hidden" data-city-panel="congestion" id="panelCongestion">
+        <h3>Congestion (live)</h3>
+        <div id="congestionList"><div class="tms-empty-state">No live data available</div></div>
+      </div>
+    </aside>
+
+    <div class="tms-city-map-wrap">
+      <div id="map"></div>
+      <div class="tms-map-type-control" id="mapTypeControl">
+        <button type="button" data-map-layer="street" class="active">Map</button>
+        <button type="button" data-map-layer="satellite">Satellite</button>
+        <button type="button" data-map-layer="hybrid">Hybrid</button>
+      </div>
+      <div class="tms-map-legend">
+        <span><span class="dot dot--accident"></span> Incident</span>
+        <span><span class="dot dot--emergency"></span> Emergency</span>
+        <span><span class="dot dot--you"></span> You</span>
+        <span><span class="dot dot--route"></span> Shortest path</span>
+      </div>
+    </div>
+  </div>
+
+  <footer class="tms-city-footer">
+    Traffic Management — Live API overlays • GPS routing via OSRM • No fabricated route data
+  </footer>
 
   <script src="/public/js/api-client.js"></script>
   <script src="/public/js/data-policy.js"></script>
@@ -62,149 +165,15 @@
   <script src="/public/js/auth.js"></script>
   <script src="/public/js/nav.js"></script>
   <script src="/public/js/observability-widget.js"></script>
+  <script src="/public/js/routing-service.js"></script>
+  <script src="/public/js/city-map.js"></script>
   <script>
   (function () {
     TMSNav.mountNav('#tmsNavRoot', { activeId: 'dashboard' });
     TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
     TMSObservability.mount('#tmsObsRoot');
-
-    var map, userMarker, routeLayer, overlayLayer;
-    var myLatLng = null;
-
-    function initMap(center) {
-      var lat = center && center.lat != null ? center.lat : 0;
-      var lng = center && center.lng != null ? center.lng : 0;
-      var zoom = center && center.source === 'cameras' ? 13 : 2;
-      map = L.map('map').setView([lat, lng], zoom);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap', maxZoom: 19,
-      }).addTo(map);
-      routeLayer = L.layerGroup().addTo(map);
-      overlayLayer = L.layerGroup().addTo(map);
-      map.on('click', function (e) {
-        document.getElementById('routeTo').value = e.latlng.lat.toFixed(5) + ', ' + e.latlng.lng.toFixed(5);
-      });
-    }
-
-    function renderStats(d) {
-      if (!d) return;
-      var agent = d.agent || {};
-      var html = '';
-      html += statRow('Traffic level', agent.trafficLevel);
-      html += statRow('Vehicle count', agent.vehicleCount);
-      html += statRow('Emergency', agent.emergency ? 'Active' : 'None');
-      html += statRow('Open lanes', d.summary && d.summary.openLanes);
-      html += statRow('Priority vehicles', d.summary && d.summary.priorityCount);
-      html += statRow('Avg congestion', d.summary && d.summary.avgCongestion != null ? Math.round(d.summary.avgCongestion * 100) + '%' : null);
-      document.getElementById('networkStats').innerHTML = html || '<div class="tms-empty-state">No live data available</div>';
-    }
-
-    function statRow(label, val) {
-      if (val == null || val === '') return '';
-      return '<div class="tms-stat-row"><span>' + label + '</span><strong>' + val + '</strong></div>';
-    }
-
-    function renderOverlays(d) {
-      if (!overlayLayer) return;
-      overlayLayer.clearLayers();
-      if (!d) return;
-      (d.congestion || []).forEach(function (seg) {
-        if (seg.lat1 == null) return;
-        var color = (seg.level || 0) >= 0.7 ? '#EF4444' : (seg.level || 0) >= 0.4 ? '#F59E0B' : '#10B981';
-        L.polyline([[seg.lat1, seg.lng1], [seg.lat2, seg.lng2]], { color: color, weight: 5, opacity: 0.6 }).addTo(overlayLayer);
-      });
-      (d.priorityVehicles || []).forEach(function (v) {
-        if (v.lat == null) return;
-        L.circleMarker([v.lat, v.lng], { radius: 8, color: '#EF4444', fillColor: '#EF4444', fillOpacity: 0.8 })
-          .bindPopup(v.type || 'Emergency').addTo(overlayLayer);
-      });
-      TMSApi.cameras().then(function (res) {
-        (res.data && res.data.cameras || []).forEach(function (cam) {
-          L.circleMarker([cam.lat, cam.lng], { radius: 6, color: '#2563EB', fillColor: '#2563EB', fillOpacity: 0.7 })
-            .bindPopup(cam.name || cam.id).addTo(overlayLayer);
-        });
-      });
-    }
-
-    function loadCombined() {
-      TMSApi.ai.combined().then(function (res) {
-        if (res.ok && res.data) {
-          renderStats(res.data);
-          renderOverlays(res.data);
-        }
-      });
-    }
-
-    function parseCoords(s) {
-      var nums = String(s || '').split(/[\s,]+/).map(Number).filter(function (n) { return !isNaN(n); });
-      return nums.length >= 2 ? { lat: nums[0], lng: nums[1] } : null;
-    }
-
-    document.getElementById('btnFromMyLocation').addEventListener('click', function () {
-      if (!navigator.geolocation) return;
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        myLatLng = [pos.coords.latitude, pos.coords.longitude];
-        document.getElementById('routeFrom').value = myLatLng[0].toFixed(5) + ', ' + myLatLng[1].toFixed(5);
-        if (map) {
-          if (userMarker) map.removeLayer(userMarker);
-          userMarker = L.marker(myLatLng).addTo(map);
-          map.setView(myLatLng, 15);
-        }
-      });
-    });
-
-    document.getElementById('btnGetRoute').addEventListener('click', function () {
-      var from = parseCoords(document.getElementById('routeFrom').value) ||
-        (myLatLng ? { lat: myLatLng[0], lng: myLatLng[1] } : null);
-      var to = parseCoords(document.getElementById('routeTo').value);
-      if (!from || !to) {
-        document.getElementById('routeInfo').textContent = 'Enter valid coordinates.';
-        return;
-      }
-      var url = 'https://router.project-osrm.org/route/v1/driving/' + from.lng + ',' + from.lat + ';' + to.lng + ',' + to.lat + '?overview=full&geometries=geojson';
-      fetch(url).then(function (r) { return r.json(); }).then(function (data) {
-        if (!data.routes || !data.routes.length) {
-          document.getElementById('routeInfo').textContent = 'No route found.';
-          return;
-        }
-        var route = data.routes[0];
-        routeLayer.clearLayers();
-        var coords = route.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
-        L.polyline(coords, { color: '#2563EB', weight: 5 }).addTo(routeLayer);
-        map.fitBounds(L.latLngBounds(coords));
-        document.getElementById('routeInfo').textContent = (route.distance / 1000).toFixed(2) + ' km, ~' + Math.round(route.duration / 60) + ' min';
-      }).catch(function () {
-        document.getElementById('routeInfo').textContent = 'Routing service unavailable.';
-      });
-    });
-
-    document.getElementById('ai-upload').addEventListener('change', function (e) {
-      var file = e.target.files[0];
-      if (!file) return;
-      var preview = document.getElementById('preview-image');
-      preview.src = URL.createObjectURL(file);
-      preview.classList.add('visible');
-      var formData = new FormData();
-      formData.append('image', file);
-      var feedType = document.getElementById('ai-feed-type').value;
-      TMSApi.detectJson(feedType, formData).then(function (res) {
-        var el = document.getElementById('ai-result');
-        if (!res.ok || !res.data) {
-          el.textContent = 'No live data available';
-          return;
-        }
-        var d = res.data;
-        if (d.error) { el.textContent = d.error; return; }
-        el.textContent = 'Vehicles: ' + (d.vehicle_count != null ? d.vehicle_count : '—') + ' | Traffic: ' + (d.traffic_level || '—');
-      }).catch(function () {
-        document.getElementById('ai-result').textContent = 'AI request failed.';
-      });
-    });
-
-    TMSGeo.resolveCenter({ skipGps: true }).then(function (center) {
-      initMap(center);
-      loadCombined();
-      setInterval(loadCombined, 5000);
+    TMSCityMap.init({ mapId: 'map' }).catch(function (err) {
+      console.error('City map init failed:', err);
     });
   })();
   </script>

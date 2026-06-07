@@ -229,6 +229,7 @@
   <script src="/public/js/charts.js"></script>
   <script src="/public/js/s2-spatial.js"></script>
   <script src="/public/js/spatial-intelligence.js"></script>
+  <script src="/public/js/routing-service.js"></script>
   <script src="/public/js/voice-operations.js"></script>
   <script src="/public/js/globe-command.js"></script>
 
@@ -513,6 +514,13 @@
       TMSVoiceOps.mount('#voiceOpsRoot', {
         onEntitySelect: function (ent) {
           if (ent && ent.lat != null) TMSGlobe.focusPoint(ent.lat, ent.lng);
+        },
+        onNavigate: function (dest, result) {
+          if (dest && dest.lat != null) {
+            TMSGlobe.focusPoint(dest.lat, dest.lng);
+            setGlobeStatus('Navigation target: ' + (dest.label || '') +
+              (result && result.text ? ' — open City Map or Digital Twin for route line' : ''));
+          }
         },
       });
 

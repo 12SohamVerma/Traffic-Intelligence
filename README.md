@@ -43,7 +43,7 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 | 3 | Traffic Digital Twin (layers, timeline, S2) | Complete | `checkpoint-phase-3-complete` |
 | 4 | Unified platform (nav, CCTV preserved, observability) | Complete | `checkpoint-phase-4-complete` |
 | **5** | **Spatial Intelligence & Voice Operations** | **Complete** | **`checkpoint-phase-5-complete`** |
-| **6A** | **Multi-Agent Expansion (coordinated decisions)** | **Complete** | **`checkpoint-phase-6A-complete`** |
+| **6A** | **Multi-Agent Expansion + GPS routing restore** | **Complete** | **`checkpoint-phase-6A-complete`** |
 | 6B | LLM + LangChain enhancement | Pending approval | — |
 | 7 | CI/CD + monitoring, logs dashboard | Planned | — |
 | 8 | Performance optimization | Planned | — |
@@ -63,19 +63,21 @@ Open **http://localhost:3000/traffic-digital-twin.html** (primary ops dashboard)
 - Coordinator: `traffic-backend/multi_agent_coordinator.js`
 - Decision traceability: contributors, reasoning, confidence, timestamp
 - Multi-agent dashboard on AI Dashboard
-- Report: [`docs/PHASE-6A-MULTI-AGENT-REPORT.md`](docs/PHASE-6A-MULTI-AGENT-REPORT.md)
+- GPS routing restored: `TMSRouting` + City Map tabs (`/traffic-management.html`)
+- Voice navigation: route to nearest camera / congestion / emergency
+- Reports: [`docs/PHASE-6A-MULTI-AGENT-REPORT.md`](docs/PHASE-6A-MULTI-AGENT-REPORT.md), [`docs/ROUTING-RESTORE-REPORT.md`](docs/ROUTING-RESTORE-REPORT.md)
 
 ### Rollback
 
 ```powershell
 git checkout ui-redesign
-git reset --hard checkpoint-phase-5-complete  # undo Phase 6A
-git reset --hard checkpoint-phase-5-start     # undo Phase 5
-git reset --hard checkpoint-phase-4-complete    # back to Phase 4
+git reset --hard checkpoint-phase-6A-complete  # restore full Phase 6A + routing
+git reset --hard checkpoint-phase-5-complete   # undo Phase 6A entirely
+git reset --hard checkpoint-phase-4-complete   # back to Phase 4
 ```
 
 ---
 
 ## Backend
 
-See [`traffic-backend/README.md`](traffic-backend/README.md) for API reference. Phase 5 did not modify backend routes.
+See [`traffic-backend/README.md`](traffic-backend/README.md) for API reference. Platform state before Phase 6B: [`docs/PLATFORM-STATE-PRE-6B.md`](docs/PLATFORM-STATE-PRE-6B.md)

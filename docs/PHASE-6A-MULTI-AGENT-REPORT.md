@@ -2,7 +2,7 @@
 
 **Branch:** `ui-redesign`  
 **Start checkpoint:** `checkpoint-phase-5-complete`  
-**Complete checkpoint:** `checkpoint-phase-6A-complete`
+**Complete checkpoint:** `checkpoint-phase-6A-complete` (includes routing restoration)
 
 ---
 
@@ -11,6 +11,16 @@
 Phase 6A transforms the platform into a coordinated decision system. Eight specialized agents produce **proposals only**; `multi_agent_coordinator.js` resolves conflicts, assigns priority, scores confidence, and publishes **final recommendations** with full traceability.
 
 All existing API fields are preserved. New fields are additive under `multiAgent` and `/api/ai/multi-agent`.
+
+### Post-6A addendum: GPS routing restoration (approved)
+
+Phase 4 had collapsed the City Map navigation UI and introduced a JS syntax error that broke shortest-path routing. Restoration added:
+
+- `traffic-public/js/routing-service.js` (`TMSRouting`) — shared OSRM routing via `/api/route/:profile`
+- `traffic-public/js/city-map.js` (`TMSCityMap`) — restored tabs, legend, map types, GPS marker
+- `traffic-management.html` — full City Map UX with live API overlays (no fake routes)
+- Voice navigation commands integrated on Digital Twin + Command Center
+- Report: [`docs/ROUTING-RESTORE-REPORT.md`](ROUTING-RESTORE-REPORT.md)
 
 ---
 
@@ -54,6 +64,7 @@ flowchart TB
     TWIN["Digital Twin AI panel"]
     CC["Command Center decisions"]
     VOICE["Voice AI recommendations"]
+    ROUTE["City Map / TMSRouting"]
   end
 
   Inputs --> Agents
@@ -70,6 +81,8 @@ flowchart TB
   COMB --> TWIN
   COMB --> CC
   COMB --> VOICE
+  ROUTE --> COMB
+  VOICE --> ROUTE
 ```
 
 ### Coordinator flow
@@ -132,8 +145,12 @@ flowchart TB
 | `ai-command-center.html` | Traceable decisions panel |
 | `docs/PHASE-6A-MULTI-AGENT-REPORT.md` | This report |
 | `README.md` | Progress update |
+| `traffic-public/js/routing-service.js` | **Routing restore** — shared GPS/OSRM |
+| `traffic-public/js/city-map.js` | **Routing restore** — City Map controller |
+| `traffic-management.html` | **Routing restore** — tabs, GPS, shortest path |
+| `docs/ROUTING-RESTORE-REPORT.md` | Routing root-cause + verification |
 
-**Unchanged:** YOLO/Flask inference paths, CCTV routes, Socket.IO, routing APIs, spatial/voice modules.
+**Unchanged:** YOLO/Flask inference paths, CCTV routes, Socket.IO, existing routing API contracts, spatial/voice/multi-agent modules.
 
 ---
 
@@ -158,6 +175,8 @@ node -e "const {coordinateAgents}=require('./multi_agent_coordinator'); const r=
 | `/ai-dashboard.html` | Multi-agent dashboard section populated |
 | `/traffic-digital-twin.html` | Agent decisions show confidence + contributors |
 | Voice "Show AI recommendations" | Uses coordinated recommendations |
+| `/traffic-management.html` | GPS + shortest path + map tabs restored |
+| Voice "Navigate to nearest camera" | Route line on Digital Twin map |
 
 ### Backward compatibility
 

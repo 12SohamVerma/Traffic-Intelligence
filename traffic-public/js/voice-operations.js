@@ -15,6 +15,9 @@
     { id: 'camera_status', pattern: /\b(camera status|show camera status|cctv status|are cameras online)\b/i },
     { id: 'ai_recommendations', pattern: /\b(ai recommendations|show ai recommendations|recommendations|what should i do)\b/i },
     { id: 'nearby_intel', pattern: /\b(nearby intelligence|what is near me|near me summary|nearest junction)\b/i },
+    { id: 'nav_camera', pattern: /\b(navigate to nearest camera|route to nearest camera|show route to nearest camera|directions to nearest camera)\b/i },
+    { id: 'nav_congestion', pattern: /\b(navigate to congestion|route to congestion|show route to congestion|directions to congestion|route to congestion zone)\b/i },
+    { id: 'nav_emergency', pattern: /\b(navigate to emergency|route to emergency|show route to emergency|directions to emergency|route to emergency location)\b/i },
   ];
 
   var EXAMPLES = [
@@ -24,6 +27,9 @@
     'Emergency near me',
     'Show camera status',
     'Show AI recommendations',
+    'Navigate to nearest camera',
+    'Route to congestion zone',
+    'Route to emergency location',
   ];
 
   function normalize(text) {
@@ -46,6 +52,10 @@
 
   function needsGps(intentId) {
     return intentId && intentId !== 'camera_status' && intentId !== 'ai_recommendations';
+  }
+
+  function needsNavigation(intentId) {
+    return intentId === 'nav_camera' || intentId === 'nav_congestion' || intentId === 'nav_emergency';
   }
 
   function handleWhereAmI(gps) {
@@ -179,6 +189,34 @@
     };
   }
 
+  function handleNavigate(intentId, gps) {
+    var target = null;
+    var label = '';
+    if (intentId === 'nav_camera') {
+      target = TMSSpatial.getNearestCamera(gps);
+      label = 'nearest camera';
+    } else if (intentId === 'nav_congestion') {
+      target = TMSSpatial.getNearestCongestion(gps);
+      label = 'nearest congestion zone';
+    } else if (intentId === 'nav_emergency') {
+      target = TMSSpatial.getNearestEmergency(gps);
+      label = 'nearest emergency';
+    }
+    if (!target) return { text: EMPTY, empty: true, entities: [], intent: intentId };
+    var entity = intentId === 'nav_camera' ? TMSSpatial.entityFromCamera(target)
+      : intentId === 'nav_congestion' ? TMSSpatial.entityFromCongestion(target)
+      : TMSSpatial.entityFromEmergency(target);
+    var dist = formatKm(target.distanceKm);
+    return {
+      text: 'Routing to ' + label + ': ' + (target.label || target.id) + ' (' + dist + '). Route rendering on map.',
+      speak: 'Navigating to ' + (target.label || target.id) + ' at ' + dist,
+      entities: [entity],
+      navigateTo: { lat: target.lat, lng: target.lng, label: target.label || target.id, type: entity.type },
+      showRoute: true,
+      intent: intentId,
+    };
+  }
+
   function handleNearbyIntel(gps) {
     var intel = TMSSpatial.getNearbyIntelligence(gps);
     if (!intel) return { text: 'GPS unavailable.', empty: true, entities: [], intent: 'nearby_intel' };
@@ -218,6 +256,10 @@
       case 'camera_status': return Promise.resolve(handleCameraStatus());
       case 'ai_recommendations': return Promise.resolve(handleAiRecommendations());
       case 'nearby_intel': return Promise.resolve(handleNearbyIntel(gps));
+      case 'nav_camera':
+      case 'nav_congestion':
+      case 'nav_emergency':
+        return Promise.resolve(handleNavigate(intentId, gps));
       default: return Promise.resolve(null);
     }
   }
@@ -360,6 +402,12 @@
           if (options.onEntitySelect) options.onEntitySelect(ent, result);
         });
         if (options.speakResponses !== false && result.speak) speak(result.speak);
+        if (result.showRoute && result.navigateTo) {
+          if (options.onNavigate) options.onNavigate(result.navigateTo, result);
+          else if (global.TMSCityMap && TMSCityMap.routeToPoint) {
+            TMSCityMap.routeToPoint(result.navigateTo.lat, result.navigateTo.lng).catch(function () {});
+          }
+        }
         if (options.onResult) options.onResult(result);
       }).catch(function (err) {
         responseEl.textContent = err.message || 'Command failed';

@@ -351,6 +351,7 @@
   <script src="/public/js/observability-widget.js"></script>
   <script src="/public/js/s2-spatial.js"></script>
   <script src="/public/js/spatial-intelligence.js"></script>
+  <script src="/public/js/routing-service.js"></script>
   <script src="/public/js/voice-operations.js"></script>
   <script src="/public/js/digital-twin.js"></script>
   <script>
@@ -364,6 +365,7 @@
       twinApp = app;
       TMSVoiceOps.mount('#voiceOpsRoot', {
         onEntitySelect: function (ent) { app.zoomToEntity(ent); },
+        onNavigate: function (dest) { app.routeToEntity(dest); },
       });
     }).catch(function (err) {
       console.error('Digital Twin init failed:', err);

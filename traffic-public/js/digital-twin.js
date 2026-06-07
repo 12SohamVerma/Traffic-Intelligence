@@ -83,6 +83,8 @@
     this.s2CellsCache = null;
     this.s2MoveTimer = null;
     this.voiceHighlightGroup = null;
+    this.navRouteGroup = null;
+    this.navUserMarker = null;
   }
 
   DigitalTwin.prototype.init = function () {
@@ -121,6 +123,7 @@
       self.layerGroups[id] = L.layerGroup();
     });
     this.voiceHighlightGroup = L.layerGroup().addTo(this.map);
+    this.navRouteGroup = L.layerGroup().addTo(this.map);
 
     return TMSApi.cameras().then(function (res) {
       if (res.ok && res.data && res.data.cameras) {
@@ -458,6 +461,33 @@
     }).catch(function () {
       el.innerHTML = '<div class="tms-empty-state">S2 unavailable</div>';
     });
+  };
+
+  DigitalTwin.prototype.routeToEntity = function (entity) {
+    var self = this;
+    if (!entity || entity.lat == null || !global.TMSRouting || !this.navRouteGroup) {
+      return Promise.resolve(null);
+    }
+    return TMSRouting.routeFromGps(this.map, this.navRouteGroup, this.navUserMarker, {
+      lat: Number(entity.lat),
+      lng: Number(entity.lng),
+    }, { color: '#10B981' }).then(function (result) {
+      self.navUserMarker = result.userMarker;
+      self.highlightEntity(entity);
+      var panel = document.getElementById('layerStatus');
+      if (panel && result.route) {
+        panel.textContent = 'Route: ' + TMSRouting.formatSummary(result.route) + ' → ' + (entity.label || entity.type);
+      }
+      return result.route;
+    }).catch(function (err) {
+      var panel = document.getElementById('layerStatus');
+      if (panel) panel.textContent = err.message || 'Routing unavailable';
+      return null;
+    });
+  };
+
+  DigitalTwin.prototype.clearNavRoute = function () {
+    if (global.TMSRouting && this.navRouteGroup) TMSRouting.clearRoute(this.navRouteGroup);
   };
 
   DigitalTwin.prototype.zoomToEntity = function (entity, zoom) {
