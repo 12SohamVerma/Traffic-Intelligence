@@ -356,10 +356,24 @@ function coordinateAgents(ctx) {
   const explanations = reviewLlmExplanations(llmOnly, recommendations);
   const narrative = llmResult.narrative || { summary: 'No live data available', lines: [], grounded: false };
 
+  const { dbRun } = require('./database');
   recommendations.forEach((r) => {
     r.contributors.forEach((id) =>
       memory.recordOutcome(id, `Coordinated: ${r.recommendation}`, { confidence: r.confidence })
     );
+    dbRun(
+      'INSERT INTO coordinator_decisions (timestamp, recommendation, action, contributors, confidence, reasoning, priority, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        r.timestamp || new Date().toISOString(),
+        r.recommendation,
+        r.action,
+        JSON.stringify(r.contributors),
+        r.confidence,
+        r.reasoning,
+        r.priority,
+        r.target || '_global',
+      ]
+    ).catch((err) => console.error('Failed to log coordinator decision:', err.message));
   });
 
   const coordination = formatLegacyCoordination(recommendations, agentResults);

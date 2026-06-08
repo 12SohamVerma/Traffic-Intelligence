@@ -21,29 +21,68 @@ const predictionCache = new Map();
 const recentAnimalAlerts = [];
 const MAX_ANIMAL_ALERTS = 10;
 
+const { dbRun, dbQuery } = require('./database');
+
+// Load recent animal alerts from SQLite on startup
+dbQuery('SELECT * FROM alerts WHERE type = ? ORDER BY timestamp DESC LIMIT ?', ['animal_crossing', MAX_ANIMAL_ALERTS])
+  .then((rows) => {
+    rows.forEach((r) => {
+      recentAnimalAlerts.push({
+        id: r.id,
+        type: r.type,
+        cameraId: r.cameraId,
+        cameraName: r.cameraName,
+        lat: r.lat,
+        lng: r.lng,
+        animal: r.message.split(' crossing ')[0] || 'Animal',
+        message: r.message,
+        timestamp: r.timestamp,
+        severity: r.severity || 'high',
+      });
+    });
+    console.log('Loaded', recentAnimalAlerts.length, 'animal alerts from SQLite.');
+  })
+  .catch((err) => {
+    console.error('Failed to load animal alerts from SQLite:', err.message);
+  });
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' }
 });
 
-// ----- Auth: in-memory sessions (use DB in production) -----
-const SESSION_COOKIE = 'traffic_session';
-const sessions = new Map();
-const DEMO_USERS = { admin: 'admin123', operator: 'operator123' };
+// ----- Auth: JWT & SQLite (Phase 8.3) -----
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const { dbGet } = require('./database');
 
-function createSession(username) {
-  const id = require('crypto').randomBytes(24).toString('hex');
-  sessions.set(id, { username, createdAt: Date.now() });
-  return id;
+const SESSION_COOKIE = 'traffic_session';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.warn('WARNING: JWT_SECRET environment variable is not set. Generating a dynamic runtime secret.');
 }
+const SECRET = JWT_SECRET || require('crypto').randomBytes(32).toString('hex');
 
 function getSession(req) {
-  const id = req.cookies && req.cookies[SESSION_COOKIE];
-  if (!id) return null;
-  const s = sessions.get(id);
-  if (!s) return null;
-  return s;
+  const token = req.cookies && req.cookies[SESSION_COOKIE];
+  if (!token) return null;
+  try {
+    const payload = jwt.verify(token, SECRET);
+    
+    // Update last_seen asynchronously in SQLite (non-blocking)
+    const now = new Date().toISOString();
+    dbRun('UPDATE user_sessions SET last_seen = ? WHERE session_id = ?', [now, payload.sessionId])
+      .catch(() => {});
+
+    return {
+      username: payload.username,
+      role: payload.role,
+      sessionId: payload.sessionId,
+    };
+  } catch (e) {
+    return null;
+  }
 }
 
 function requireAuth(req, res, next) {
@@ -53,6 +92,20 @@ function requireAuth(req, res, next) {
     return next();
   }
   return res.status(401).json({ error: 'Unauthorized', message: 'Please log in.' });
+}
+
+function requireRole(roles) {
+  return (req, res, next) => {
+    const session = getSession(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized', message: 'Please log in.' });
+    }
+    if (!roles.includes(session.role)) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Insufficient role permissions.' });
+    }
+    req.user = session;
+    next();
+  };
 }
 
 app.use(cors({ origin: true, credentials: true }));
@@ -95,26 +148,69 @@ app.get('/', (req, res) => {
 });
 
 // Auth API
-app.post('/api/login', (req, res) => {
+app.post('/api/login', async (req, res) => {
   const { username, password } = req.body || {};
-  const expectedPassword = DEMO_USERS[String(username).trim()];
-  if (!expectedPassword || expectedPassword !== password) {
-    return res.status(401).json({ ok: false, message: 'Invalid username or password.' });
+  const uname = String(username || '').trim();
+  const pwd = String(password || '');
+
+  if (!uname || !pwd) {
+    return res.status(400).json({ ok: false, message: 'Username and password are required.' });
   }
-  const uname = String(username).trim();
-  const sessionId = createSession(uname);
-  res.cookie(SESSION_COOKIE, sessionId, {
-    httpOnly: true,
-    maxAge: 24 * 60 * 60 * 1000,
-    sameSite: 'lax',
-    path: '/'
-  });
-  res.json({ ok: true, username: uname, redirect: '/traffic-dashboard.html' });
+
+  try {
+    const user = await dbGet('SELECT * FROM users WHERE username = ?', [uname]);
+    if (!user) {
+      return res.status(401).json({ ok: false, message: 'Invalid username or password.' });
+    }
+
+    const match = bcrypt.compareSync(pwd, user.password_hash);
+    if (!match) {
+      return res.status(401).json({ ok: false, message: 'Invalid username or password.' });
+    }
+
+    const sessionId = require('crypto').randomBytes(24).toString('hex');
+    const token = jwt.sign({ username: user.username, role: user.role, sessionId }, SECRET, { expiresIn: '24h' });
+
+    // Store session in SQLite user_sessions table
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+    const now = new Date().toISOString();
+    dbRun(
+      'INSERT INTO user_sessions (session_id, username, role, login_time, last_seen, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
+      [sessionId, user.username, user.role, now, now, ip]
+    ).catch((err) => console.error('Failed to save session to SQLite:', err.message));
+
+    // Audit log login success
+    dbRun('INSERT INTO audit_log (timestamp, username, action, resource, result) VALUES (?, ?, ?, ?, ?)', [
+      now, user.username, 'login', 'session', 'success'
+    ]).catch(() => {});
+
+    res.cookie(SESSION_COOKIE, token, {
+      httpOnly: true,
+      maxAge: 24 * 60 * 60 * 1000,
+      sameSite: 'lax',
+      path: '/'
+    });
+
+    res.json({ ok: true, username: user.username, role: user.role, redirect: '/traffic-dashboard.html' });
+  } catch (err) {
+    console.error('Login error:', err.message);
+    res.status(500).json({ ok: false, message: 'Internal server error.' });
+  }
 });
 
 app.post('/api/logout', (req, res) => {
-  const id = req.cookies && req.cookies[SESSION_COOKIE];
-  if (id) sessions.delete(id);
+  const session = getSession(req);
+  if (session) {
+    const now = new Date().toISOString();
+    // Audit log logout
+    dbRun('INSERT INTO audit_log (timestamp, username, action, resource, result) VALUES (?, ?, ?, ?, ?)', [
+      now, session.username, 'logout', 'session', 'success'
+    ]).catch(() => {});
+
+    // Delete session from SQLite
+    dbRun('DELETE FROM user_sessions WHERE session_id = ?', [session.sessionId])
+      .catch((err) => console.error('Failed to delete user session:', err.message));
+  }
   res.clearCookie(SESSION_COOKIE, { path: '/' });
   res.json({ ok: true });
 });
@@ -122,7 +218,50 @@ app.post('/api/logout', (req, res) => {
 app.get('/api/me', (req, res) => {
   const session = getSession(req);
   if (!session) return res.status(401).json({ error: 'Unauthorized' });
-  res.json({ ok: true, username: session.username });
+  res.json({ ok: true, username: session.username, role: session.role });
+});
+
+app.get('/api/auth/profile', requireAuth, (req, res) => {
+  const role = req.user.role || 'viewer';
+  const rolePermissions = {
+    admin: ['*'],
+    operator: ['operational_controls', 'incident_management'],
+    viewer: ['read_only']
+  };
+  res.json({
+    username: req.user.username,
+    role: role,
+    permissions: rolePermissions[role] || ['read_only']
+  });
+});
+
+app.get('/api/config', requireAuth, async (req, res) => {
+  try {
+    const rows = await dbQuery('SELECT * FROM system_config');
+    res.json({ ok: true, config: rows });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/config', requireRole(['admin']), async (req, res) => {
+  const { key, value } = req.body || {};
+  if (!key) return res.status(400).json({ ok: false, error: 'key is required' });
+  try {
+    const now = new Date().toISOString();
+    await dbRun(
+      'INSERT INTO system_config (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+      [key, String(value), now]
+    );
+    // Audit log
+    dbRun('INSERT INTO audit_log (timestamp, username, action, resource, result) VALUES (?, ?, ?, ?, ?)', [
+      now, req.user.username, 'update_config', 'system_config:' + key, 'success'
+    ]).catch(() => {});
+
+    res.json({ ok: true, message: 'Configuration saved' });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
 });
 
 const PORT = process.env.PORT || 3000;
@@ -166,7 +305,7 @@ app.get('/api/cameras', (req, res) => {
 });
 
 // REST: submit GPS location (high accuracy)
-app.post('/api/location', (req, res) => {
+app.post('/api/location', requireRole(['admin', 'operator']), (req, res) => {
   const { lat, lng, accuracy, userId = 'user' } = req.body;
   if (typeof lat !== 'number' || typeof lng !== 'number') {
     return res.status(400).json({ error: 'lat and lng required' });
@@ -177,6 +316,12 @@ app.post('/api/location', (req, res) => {
     accuracy: accuracy || null,
     timestamp: Date.now()
   });
+
+  // Log audit
+  dbRun('INSERT INTO audit_log (timestamp, username, action, resource, result) VALUES (?, ?, ?, ?, ?)', [
+    new Date().toISOString(), req.user.username, 'update_location', 'userId:' + userId, 'success'
+  ]).catch(() => {});
+
   res.json({ ok: true, lat, lng });
 });
 
@@ -747,8 +892,14 @@ app.get('/api/ai/decisions', (req, res) => {
   res.json(getAgenticDecisions());
 });
 
-app.post('/api/ai/decisions', (req, res) => {
+app.post('/api/ai/decisions', requireRole(['admin', 'operator']), (req, res) => {
   const merged = runAgenticDecisions({ ...getAgentInput(), ...(req.body || {}) });
+
+  // Log audit
+  dbRun('INSERT INTO audit_log (timestamp, username, action, resource, result) VALUES (?, ?, ?, ?, ?)', [
+    new Date().toISOString(), req.user.username, 'manual_decision_override', 'agent_coordination', 'success'
+  ]).catch(() => {});
+
   res.json(merged);
 });
 
@@ -1008,6 +1159,22 @@ function simulateAnimalDetection() {
   while (recentAnimalAlerts.length > MAX_ANIMAL_ALERTS) recentAnimalAlerts.pop();
   io.emit('animal_alert', alert);
   console.log('[Animal alert]', alert.message);
+
+  // Persist alert to SQLite alerts table
+  dbRun(
+    'INSERT INTO alerts (id, type, cameraId, cameraName, lat, lng, message, severity, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      alert.id,
+      alert.type,
+      alert.cameraId,
+      alert.cameraName,
+      alert.lat,
+      alert.lng,
+      alert.message,
+      alert.severity,
+      alert.timestamp,
+    ]
+  ).catch((err) => console.error('Failed to log alert to SQLite:', err.message));
 }
 
 setInterval(simulateAnimalDetection, 25000 + Math.random() * 20000);

@@ -1,0 +1,175 @@
+/**
+ * SQLite database layer (Phase 8.2)
+ * Manages database file creation, schemas, and asynchronous non-blocking queries.
+ */
+const sqlite3 = require('sqlite3').verbose();
+const path = require('path');
+const fs = require('fs');
+
+const dbPath = process.env.SQLITE_PATH || path.join(__dirname, 'traffic.db');
+// Ensure parent directory exists
+const dbDir = path.dirname(dbPath);
+if (!fs.existsSync(dbDir)) {
+  fs.mkdirSync(dbDir, { recursive: true });
+}
+
+const db = new sqlite3.Database(dbPath, (err) => {
+  if (err) {
+    console.error('Failed to connect to SQLite:', err.message);
+  } else {
+    console.log('Connected to SQLite database at:', dbPath);
+    initTables();
+  }
+});
+
+// Serialize to run initialization sequentially
+function initTables() {
+  db.serialize(() => {
+    // 1. system_config
+    db.run(`CREATE TABLE IF NOT EXISTS system_config (
+      key TEXT PRIMARY KEY,
+      value TEXT,
+      updated_at TEXT
+    )`);
+
+    // 2. audit_log
+    db.run(`CREATE TABLE IF NOT EXISTS audit_log (
+      timestamp TEXT,
+      username TEXT,
+      action TEXT,
+      resource TEXT,
+      result TEXT
+    )`);
+
+    // 3. agent_memory
+    db.run(`CREATE TABLE IF NOT EXISTS agent_memory (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT,
+      agent_id TEXT,
+      type TEXT,
+      content TEXT,
+      metadata TEXT
+    )`);
+
+    // 4. coordinator_decisions
+    db.run(`CREATE TABLE IF NOT EXISTS coordinator_decisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT,
+      recommendation TEXT,
+      action TEXT,
+      contributors TEXT,
+      confidence REAL,
+      reasoning TEXT,
+      priority TEXT,
+      target TEXT
+    )`);
+
+    // 5. alerts
+    db.run(`CREATE TABLE IF NOT EXISTS alerts (
+      id TEXT PRIMARY KEY,
+      type TEXT,
+      cameraId TEXT,
+      cameraName TEXT,
+      lat REAL,
+      lng REAL,
+      message TEXT,
+      severity TEXT,
+      timestamp TEXT
+    )`);
+
+    // 6. incidents
+    db.run(`CREATE TABLE IF NOT EXISTS incidents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT,
+      type TEXT,
+      location TEXT,
+      status TEXT,
+      priority TEXT
+    )`);
+
+    // 7. logs
+    db.run(`CREATE TABLE IF NOT EXISTS logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT,
+      level TEXT,
+      service TEXT,
+      message TEXT
+    )`);
+
+    // 8. health_snapshots
+    db.run(`CREATE TABLE IF NOT EXISTS health_snapshots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT,
+      agent_health_json TEXT
+    )`);
+
+    // 9. user_sessions
+    db.run(`CREATE TABLE IF NOT EXISTS user_sessions (
+      session_id TEXT PRIMARY KEY,
+      username TEXT,
+      role TEXT,
+      login_time TEXT,
+      last_seen TEXT,
+      ip_address TEXT
+    )`);
+
+    // 10. users
+    db.run(`CREATE TABLE IF NOT EXISTS users (
+      username TEXT PRIMARY KEY,
+      password_hash TEXT,
+      role TEXT
+    )`, () => {
+      db.get('SELECT COUNT(*) as count FROM users', [], (err, row) => {
+        if (!err && row && row.count === 0) {
+          const bcrypt = require('bcryptjs');
+          const adminHash = bcrypt.hashSync('admin123', 10);
+          const operatorHash = bcrypt.hashSync('operator123', 10);
+          const viewerHash = bcrypt.hashSync('viewer123', 10);
+
+          db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['admin', adminHash, 'admin']);
+          db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['operator', operatorHash, 'operator']);
+          db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['viewer', viewerHash, 'viewer']);
+          console.log('Seeded SQLite users table with default accounts (admin, operator, viewer).');
+        }
+      });
+    });
+  });
+}
+
+/**
+ * Async non-blocking database query wrapper (runs queries in background pool)
+ */
+function dbQuery(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows);
+    });
+  });
+}
+
+function dbGet(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.get(sql, params, (err, row) => {
+      if (err) reject(err);
+      else resolve(row);
+    });
+  });
+}
+
+function dbRun(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.run(sql, params, function (err) {
+      if (err) reject(err);
+      else resolve({ lastID: this.lastID, changes: this.changes });
+    });
+  });
+}
+
+module.exports = {
+  db,
+  dbPath,
+  dbQuery,
+  dbGet,
+  dbRun,
+};

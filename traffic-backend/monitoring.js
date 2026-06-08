@@ -7,10 +7,38 @@ const { isAvailable: advancedAiAvailable } = require('./advanced_ai_bridge');
 const MAX_LOGS = 500;
 const MAX_ERRORS = 100;
 
+const { dbRun, dbQuery } = require('./database');
+
 const logBuffer = [];
 const errorBuffer = [];
 let lastAgentSnapshot = null;
 let lastHealthCheck = null;
+
+// Load logs from SQLite on startup
+dbQuery('SELECT * FROM logs ORDER BY id DESC LIMIT 500')
+  .then((rows) => {
+    // Reverse rows so they are in reverse chronological order (unshifted)
+    rows.reverse().forEach((r) => {
+      const entry = {
+        id: r.id + '-' + Math.random().toString(36).slice(2, 8),
+        level: r.level,
+        source: r.service,
+        message: r.message,
+        meta: null,
+        timestamp: r.timestamp,
+      };
+      logBuffer.unshift(entry);
+      if (r.level === 'error') {
+        errorBuffer.unshift(entry);
+      }
+    });
+    if (logBuffer.length > MAX_LOGS) logBuffer.length = MAX_LOGS;
+    if (errorBuffer.length > MAX_ERRORS) errorBuffer.length = MAX_ERRORS;
+    console.log('Loaded', logBuffer.length, 'system logs from SQLite.');
+  })
+  .catch((err) => {
+    console.error('Failed to load logs from SQLite:', err.message);
+  });
 
 function pushLog(level, source, message, meta) {
   const entry = {
@@ -27,6 +55,15 @@ function pushLog(level, source, message, meta) {
     errorBuffer.unshift(entry);
     if (errorBuffer.length > MAX_ERRORS) errorBuffer.length = MAX_ERRORS;
   }
+
+  // Non-blocking write to SQLite logs table
+  dbRun('INSERT INTO logs (timestamp, level, service, message) VALUES (?, ?, ?, ?)', [
+    entry.timestamp,
+    entry.level,
+    entry.source,
+    entry.message
+  ]).catch((err) => console.error('SQLite logs write error:', err.message));
+
   return entry;
 }
 
@@ -41,6 +78,12 @@ function recordAgentSnapshot(multiFrame) {
     conflictsResolved: multiFrame.conflictsResolved || 0,
     narrative: multiFrame.narrative || null,
   };
+
+  // Non-blocking write to SQLite health_snapshots table
+  dbRun('INSERT INTO health_snapshots (timestamp, agent_health_json) VALUES (?, ?)', [
+    lastAgentSnapshot.timestamp,
+    JSON.stringify(lastAgentSnapshot)
+  ]).catch((err) => console.error('SQLite health_snapshots write error:', err.message));
 }
 
 async function probeServices() {

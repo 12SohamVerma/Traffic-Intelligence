@@ -31,3 +31,9 @@ traffic-backend/static/test_*
 
 # Environment
 .env
+
+# SQLite
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
