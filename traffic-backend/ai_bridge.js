@@ -35,32 +35,48 @@ function withEndpoint(baseOrDetectUrl, endpointPath) {
   }
 }
 
-function runBridge(input) {
-  return new Promise((resolve, reject) => {
-    const proc = spawn(PYTHON, [BRIDGE_SCRIPT], {
-      cwd: path.dirname(BRIDGE_SCRIPT),
-      stdio: ['pipe', 'pipe', 'pipe'],
+async function callBridgeEndpoint(endpointPath, payload) {
+  const detectUrl = process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect';
+  let targetUrl = detectUrl;
+  try {
+    const u = new URL(detectUrl);
+    u.pathname = endpointPath;
+    u.search = '';
+    targetUrl = u.toString();
+  } catch (_) {
+    targetUrl = `http://127.0.0.1:5000${endpointPath}`;
+  }
+
+  const startTime = Date.now();
+  try {
+    const response = await axios.post(targetUrl, payload, {
+      headers: { 'Content-Type': 'application/json' },
+      timeout: 30000,
     });
-    let stdout = '';
-    let stderr = '';
-    proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
-    proc.on('error', (err) => reject(err));
-    proc.on('close', (code) => {
-      try {
-        const out = JSON.parse(stdout || '{}');
-        if (code !== 0) {
-          reject(new Error(out.error || stderr || `exit ${code}`));
-        } else {
-          resolve(out);
-        }
-      } catch (e) {
-        reject(new Error(stderr || stdout || e.message));
-      }
-    });
-    proc.stdin.write(JSON.stringify(input));
-    proc.stdin.end();
-  });
+    const latency = Date.now() - startTime;
+    try {
+      require('./monitoring').recordBridgeCall(latency, true);
+    } catch (_) {}
+    return response.data;
+  } catch (err) {
+    const latency = Date.now() - startTime;
+    try {
+      require('./monitoring').recordBridgeCall(latency, false);
+    } catch (_) {}
+    throw err;
+  }
+}
+
+async function runBridge(input) {
+  const action = input.action || 'detect';
+  if (action === 'detect') {
+    return callBridgeEndpoint('/api/bridge/detect', input);
+  } else if (action === 'track') {
+    return callBridgeEndpoint('/api/bridge/track', input);
+  } else if (action === 'predict' || action === 'append_history') {
+    return callBridgeEndpoint('/api/bridge/predict', input);
+  }
+  throw new Error(`Unknown action: ${action}`);
 }
 
 /**
@@ -78,7 +94,7 @@ async function runDetect(cameraId, opts = {}) {
   };
   if (opts.framePath) payload.frame_path = opts.framePath;
   if (opts.frameBase64) payload.frame_b64 = opts.frameBase64;
-  return runBridge(payload);
+  return callBridgeEndpoint('/api/bridge/detect', payload);
 }
 
 /**
@@ -87,7 +103,7 @@ async function runDetect(cameraId, opts = {}) {
  * @param {Array<{bbox: number[], class_name?: string, confidence?: number}>} detections
  */
 async function runTrack(cameraId, detections) {
-  return runBridge({ action: 'track', camera_id: cameraId, detections });
+  return callBridgeEndpoint('/api/bridge/track', { camera_id: cameraId, detections });
 }
 
 /**
@@ -98,7 +114,7 @@ async function runTrack(cameraId, detections) {
 async function runPredict(segmentId, history = null) {
   const payload = { action: 'predict', segment_id: segmentId };
   if (history && Array.isArray(history)) payload.history = history;
-  return runBridge(payload);
+  return callBridgeEndpoint('/api/bridge/predict', payload);
 }
 
 /**
@@ -107,7 +123,7 @@ async function runPredict(segmentId, history = null) {
  * @param {number} value - e.g. density 0–1 or vehicle count
  */
 async function appendHistory(segmentId, value) {
-  return runBridge({ action: 'append_history', segment_id: segmentId, value });
+  return callBridgeEndpoint('/api/bridge/predict', { action: 'append_history', segment_id: segmentId, value });
 }
 
 /**

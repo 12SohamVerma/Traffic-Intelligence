@@ -343,6 +343,10 @@ app.get('/api/monitoring/agents', (req, res) => {
   res.json(monitoring.getAgentMonitoring());
 });
 
+app.get('/api/monitoring/bridge', (req, res) => {
+  res.json(monitoring.getBridgeMetrics());
+});
+
 app.get('/api/monitoring/summary', async (req, res) => {
   if (!monitoring.getMonitoringSummary().health) {
     await monitoring.probeServices();

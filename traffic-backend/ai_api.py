@@ -176,6 +176,118 @@ def detect_legacy():
 def detect_json_legacy():
     return detect_json_new()
 
+
+@app.route("/api/bridge/detect", methods=["POST"])
+def bridge_detect():
+    try:
+        from ai_models.detection import run_detection
+        import base64
+        req = request.get_json(force=True) if request.data else {}
+        camera_id = req.get("camera_id", "cam1")
+        frame_path = req.get("frame_path")
+        frame_b64 = req.get("frame_b64")
+        lat = req.get("lat")
+        lng = req.get("lng")
+
+        frame = None
+        if frame_path and os.path.isfile(frame_path):
+            frame = cv2.imread(frame_path)
+        elif frame_b64:
+            buf = base64.b64decode(frame_b64)
+            arr = np.frombuffer(buf, dtype=np.uint8)
+            frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+
+        if frame is None:
+            return jsonify({"ok": False, "error": "No frame_path or frame_b64"}), 400
+
+        result = run_detection(frame, camera_id, camera_lat=lat, camera_lng=lng)
+        out = {
+            "ok": True,
+            "action": "detect",
+            "lanes": result["lanes"],
+            "lane_counts": result["lane_counts"],
+            "priority_vehicles": result["priority_vehicles"],
+            "congestion_segment": result["congestion_segment"],
+            "density": result["density"],
+            "congestion_level": result["congestion_level"],
+            "updatedAt": result["updatedAt"],
+            "junctionId": result["junctionId"],
+        }
+        return jsonify(out)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/bridge/predict", methods=["POST"])
+def bridge_predict():
+    try:
+        from ai_models.prediction import predict_flow, append_gps_or_count_to_history
+        req = request.get_json(force=True) if request.data else {}
+        action = req.get("action")
+        segment_id = req.get("segment_id", "cam1")
+        
+        if action == "append_history":
+            value = req.get("value", 0.0)
+            append_gps_or_count_to_history(segment_id, value)
+            return jsonify({"ok": True, "action": "append_history"})
+        else:
+            history = req.get("history")
+            res = predict_flow(segment_id, history=history)
+            return jsonify({"ok": True, "action": "predict", **res})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/bridge/track", methods=["POST"])
+def bridge_track():
+    try:
+        from ai_models.tracking import update_tracks
+        req = request.get_json(force=True) if request.data else {}
+        camera_id = req.get("camera_id", "cam1")
+        detections = req.get("detections", [])
+        tracks = update_tracks(camera_id, detections)
+        return jsonify({"ok": True, "action": "track", "tracks": tracks})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/bridge/llm", methods=["POST"])
+def bridge_llm():
+    try:
+        from ai_models.llm_reasoning import explain_traffic
+        req = request.get_json(force=True) if request.data else {}
+        ctx = req.get("context") or {}
+        res = explain_traffic(ctx)
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/bridge/langchain", methods=["POST"])
+def bridge_langchain():
+    try:
+        from ai_models.langchain_traffic_agent import run_workflow
+        req = request.get_json(force=True) if request.data else {}
+        ctx = req.get("context") or {}
+        res = run_workflow(ctx)
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/bridge/rl", methods=["POST"])
+def bridge_rl():
+    try:
+        from ai_models.rl_signal import optimize_signal
+        req = request.get_json(force=True) if request.data else {}
+        ctx = req.get("context") or {}
+        jid = ctx.get("junctionId") or ctx.get("junction_id") or "cam1"
+        res = optimize_signal(ctx, junction_id=jid)
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 try:
     from ai_models.rtsp_stream import register_rtsp_routes
     register_rtsp_routes(app)

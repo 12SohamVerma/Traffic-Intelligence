@@ -103,6 +103,35 @@ function getMonitoringSummary() {
   };
 }
 
+const bridgeMetrics = {
+  requestCount: 0,
+  failures: 0,
+  totalLatency: 0,
+  lastExecutionTime: null,
+};
+
+function recordBridgeCall(latency, success) {
+  bridgeMetrics.requestCount += 1;
+  bridgeMetrics.lastExecutionTime = new Date().toISOString();
+  if (success) {
+    bridgeMetrics.totalLatency += latency;
+  } else {
+    bridgeMetrics.failures += 1;
+  }
+}
+
+function getBridgeMetrics() {
+  const avg = bridgeMetrics.requestCount - bridgeMetrics.failures > 0
+    ? Math.round(bridgeMetrics.totalLatency / (bridgeMetrics.requestCount - bridgeMetrics.failures))
+    : 0;
+  return {
+    requestCount: bridgeMetrics.requestCount,
+    averageLatency: avg,
+    failures: bridgeMetrics.failures,
+    lastExecutionTime: bridgeMetrics.lastExecutionTime,
+  };
+}
+
 module.exports = {
   pushLog,
   recordAgentSnapshot,
@@ -111,4 +140,6 @@ module.exports = {
   getErrors,
   getAgentMonitoring,
   getMonitoringSummary,
+  recordBridgeCall,
+  getBridgeMetrics,
 };

@@ -1,41 +1,52 @@
-/**
- * Node bridge to Python advanced modules (LangChain, RL signal, LLM reasoning).
- */
-
-const { spawn } = require('child_process');
+const axios = require('axios');
 const path = require('path');
 const fs = require('fs');
 
 const AI_DIR = path.join(__dirname, 'ai_models');
 const BRIDGE_SCRIPT = path.join(AI_DIR, 'run_advanced_bridge.py');
-const PYTHON = process.env.PYTHON_PATH || 'python';
 
-function runAdvanced(input) {
-  return new Promise((resolve, reject) => {
-    if (!fs.existsSync(BRIDGE_SCRIPT)) {
-      return resolve({ ok: false, error: 'advanced bridge not installed', fallback: true });
-    }
-    const proc = spawn(PYTHON, [BRIDGE_SCRIPT], {
-      cwd: AI_DIR,
-      stdio: ['pipe', 'pipe', 'pipe'],
+async function callBridgeEndpoint(endpointPath, payload) {
+  const detectUrl = process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect';
+  let targetUrl = detectUrl;
+  try {
+    const u = new URL(detectUrl);
+    u.pathname = endpointPath;
+    u.search = '';
+    targetUrl = u.toString();
+  } catch (_) {
+    targetUrl = `http://127.0.0.1:5000${endpointPath}`;
+  }
+
+  const startTime = Date.now();
+  try {
+    const response = await axios.post(targetUrl, payload, {
+      headers: { 'Content-Type': 'application/json' },
+      timeout: 30000,
     });
-    let stdout = '';
-    let stderr = '';
-    proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
-    proc.on('error', reject);
-    proc.on('close', (code) => {
-      try {
-        const out = JSON.parse(stdout || '{}');
-        if (code !== 0 && !out.ok) reject(new Error(out.error || stderr || `exit ${code}`));
-        else resolve(out);
-      } catch (e) {
-        reject(new Error(stderr || stdout || e.message));
-      }
-    });
-    proc.stdin.write(JSON.stringify(input));
-    proc.stdin.end();
-  });
+    const latency = Date.now() - startTime;
+    try {
+      require('./monitoring').recordBridgeCall(latency, true);
+    } catch (_) {}
+    return response.data;
+  } catch (err) {
+    const latency = Date.now() - startTime;
+    try {
+      require('./monitoring').recordBridgeCall(latency, false);
+    } catch (_) {}
+    throw err;
+  }
+}
+
+async function runAdvanced(input) {
+  const action = input.action || '';
+  if (action === 'langchain_workflow') {
+    return callBridgeEndpoint('/api/bridge/langchain', input);
+  } else if (action === 'rl_signal') {
+    return callBridgeEndpoint('/api/bridge/rl', input);
+  } else if (action === 'llm_reason') {
+    return callBridgeEndpoint('/api/bridge/llm', input);
+  }
+  throw new Error(`Unknown action: ${action}`);
 }
 
 async function runLangChainWorkflow(ctx) {
