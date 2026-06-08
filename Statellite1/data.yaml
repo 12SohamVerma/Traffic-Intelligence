@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 4
+names: ['0', '1', '2', '3']
+
+roboflow:
+  workspace: projectpart
+  project: projectpart
+  version: dataset
+  license: Private
+  url: https://app.roboflow.com/projectpart/projectpart/dataset

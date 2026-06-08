@@ -100,7 +100,7 @@
     <span>Incidents: <strong id="statAccidents">—</strong></span>
     <span>Emergency: <strong id="statEmergency">—</strong></span>
     <span>Updated: <strong id="lastUpdate">—</strong></span>
-  </div>
+    </div>
 
   <div class="tms-city-search tms-animate-in">
     <input class="tms-input" id="locationSearch" type="search" placeholder="Search location…" aria-label="Search location">
@@ -245,8 +245,8 @@
     });
     TMSCityMap.init({ mapId: 'map' }).catch(function (err) {
       console.error('City map init failed:', err);
-    });
-  })();
+      });
+    })();
   </script>
 </body>
 </html>
