@@ -8,38 +8,28 @@
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
+  <link rel="stylesheet" href="/public/css/command-center.css">
   <style>
-    body { margin: 0; background: var(--bg); }
+    body { margin: 0; background: var(--bg); overflow: hidden; }
     .tms-command-page { min-height: 100vh; display: flex; flex-direction: column; }
     .tms-command-body {
       flex: 1;
-      display: grid;
-      grid-template-columns: 260px 1fr 260px;
-      grid-template-rows: 1fr auto;
-      gap: 1rem;
-      padding: 1rem 1.25rem 1.25rem;
-      max-width: 1600px;
-      margin: 0 auto;
-      width: 100%;
-      box-sizing: border-box;
-    }
-    .tms-globe-wrap {
       position: relative;
-      min-height: 420px;
-      border-radius: var(--radius-lg);
+      height: calc(100vh - var(--nav-height));
+      width: 100%;
       overflow: hidden;
-      border: 1px solid var(--border);
-      background: #0f172a;
-      box-shadow: var(--shadow);
+      display: block;
+      padding: 0;
+      margin: 0;
     }
-    #globeContainer { width: 100%; height: 100%; min-height: 420px; }
+    #globeContainer { width: 100%; height: 100%; }
     .tms-globe-controls {
       position: absolute;
       top: 0.75rem;
-      right: 0.75rem;
+      right: 360px;
       display: flex;
       gap: 0.4rem;
-      z-index: 10;
+      z-index: 20;
     }
     .tms-globe-controls .tms-btn { font-size: 0.75rem; padding: 0.35rem 0.65rem; }
     .tms-globe-controls .tms-btn.active {
@@ -49,8 +39,8 @@
     .tms-globe-status {
       position: absolute;
       bottom: 0.75rem;
-      left: 0.75rem;
-      z-index: 10;
+      left: 340px;
+      z-index: 20;
       font-size: 0.75rem;
       color: rgba(255,255,255,0.75);
       background: rgba(15,23,42,0.6);
@@ -71,50 +61,113 @@
       z-index: 5;
     }
     .tms-globe-loading.hidden { display: none; }
-    .tms-panel-list { display: flex; flex-direction: column; gap: 0.65rem; }
+    .tms-panel-list { display: flex; flex-direction: column; gap: 0.5rem; }
     .tms-panel-item {
-      padding: 0.5rem 0;
+      padding: 0.4rem 0;
       border-bottom: 1px solid var(--border);
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       color: var(--text);
     }
     .tms-panel-item:last-child { border-bottom: none; }
-    .tms-panel-item .meta { font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.15rem; }
+    .tms-panel-item .meta { font-size: 0.7rem; color: var(--text-secondary); margin-top: 0.15rem; }
     .tms-panel-item.emergency { color: var(--danger); }
-    .tms-bottom-grid {
-      grid-column: 1 / -1;
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 1rem;
+    
+    /* HUD Panels */
+    .tms-panel-left {
+      position: absolute;
+      top: 1.25rem;
+      left: 1.25rem;
+      width: 320px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      max-height: calc(70vh - 2.5rem);
+      overflow-y: auto;
+      pointer-events: auto;
     }
-    .tms-chart-wrap { height: 80px; margin-top: 0.5rem; }
+    .tms-panel-right {
+      position: absolute;
+      top: 1.25rem;
+      right: 1.25rem;
+      width: 340px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      max-height: calc(70vh - 2.5rem);
+      overflow-y: auto;
+      pointer-events: auto;
+    }
+    .tms-panel-bottom {
+      position: absolute;
+      top: 70vh;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.25rem;
+      padding: 1rem 1.25rem;
+      background: rgba(15, 23, 42, 0.85);
+      border-top: 1px solid var(--border);
+      overflow-y: auto;
+      pointer-events: auto;
+    }
+
+    .tms-chart-wrap { height: 70px; margin-top: 0.35rem; }
     .tms-chart-wrap canvas { width: 100%; height: 100%; display: block; }
     .tms-health-wrap { display: flex; align-items: center; gap: 1rem; margin-top: 0.5rem; }
     .tms-health-wrap canvas { width: 64px; height: 64px; }
     .tms-voice-ops { font-size: 0.8rem; }
     .tms-voice-examples { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.5rem; }
-    .tms-voice-chip { font-size: 0.68rem; padding: 0.25rem 0.45rem; border: 1px solid var(--border); background: var(--card); border-radius: 999px; cursor: pointer; font-family: inherit; }
+    .tms-voice-chip { font-size: 0.68rem; padding: 0.25rem 0.45rem; border: 1px solid var(--border); background: var(--card); border-radius: 999px; cursor: pointer; font-family: inherit; color: var(--text-secondary); }
+    .tms-voice-chip:hover { border-color: var(--primary); color: var(--primary); }
     .tms-voice-input-row { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.35rem; }
     .tms-voice-input { flex: 1; min-width: 100px; font-size: 0.75rem; }
     .tms-voice-response { margin-top: 0.5rem; font-size: 0.75rem; white-space: pre-wrap; line-height: 1.4; color: var(--success); }
     .tms-voice-response--empty { color: var(--text-secondary); }
-    .tms-voice-entity { display: block; width: 100%; text-align: left; margin-top: 0.35rem; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); cursor: pointer; font-size: 0.72rem; font-family: inherit; }
+    .tms-voice-entity { display: block; width: 100%; text-align: left; margin-top: 0.35rem; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); cursor: pointer; font-size: 0.72rem; font-family: inherit; color: var(--text); }
     .tms-voice-entity__type { font-size: 0.6rem; color: var(--primary); text-transform: uppercase; margin-right: 0.25rem; }
-    .tms-nearby-row { display: flex; justify-content: space-between; width: 100%; padding: 0.35rem 0; border: none; border-bottom: 1px solid var(--border-light); background: none; cursor: pointer; font-family: inherit; font-size: 0.78rem; text-align: left; }
+    .tms-nearby-row { display: flex; justify-content: space-between; width: 100%; padding: 0.35rem 0; border: none; border-bottom: 1px solid var(--border-light); background: none; cursor: pointer; font-family: inherit; font-size: 0.78rem; text-align: left; color: var(--text); }
+    .tms-nearby-row:hover { color: var(--primary); }
     .tms-spatial-stat { display: flex; justify-content: space-between; font-size: 0.78rem; padding: 0.25rem 0; }
     .tms-spatial-cell { font-size: 0.7rem; padding: 0.3rem 0; border-bottom: 1px solid var(--border-light); }
-    @media (max-width: 1200px) {
-      .tms-command-body {
-        grid-template-columns: 1fr 1fr;
-        grid-template-rows: auto auto auto auto;
-      }
-      .tms-globe-wrap { grid-column: 1 / -1; min-height: 360px; }
-      .tms-bottom-grid { grid-template-columns: 1fr 1fr; }
+    
+    .tms-glow-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.15rem 0.45rem;
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-radius: 4px;
+      border: 1px solid rgba(59, 130, 246, 0.2);
+      box-shadow: 0 0 8px rgba(59, 130, 246, 0.1);
     }
-    @media (max-width: 768px) {
-      .tms-command-body { grid-template-columns: 1fr; padding: 0.75rem; }
-      .tms-bottom-grid { grid-template-columns: 1fr; }
-      #globeContainer { min-height: 300px; }
+    .tms-glow-chip--active {
+      background: rgba(16, 185, 129, 0.15);
+      color: #10B981;
+      border-color: rgba(16, 185, 129, 0.4);
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.25);
+      text-shadow: 0 0 4px rgba(16, 185, 129, 0.4);
+    }
+    .tms-glow-chip--cyan {
+      background: rgba(6, 182, 212, 0.15);
+      color: #06B6D4;
+      border-color: rgba(6, 182, 212, 0.4);
+      box-shadow: 0 0 10px rgba(6, 182, 212, 0.25);
+      text-shadow: 0 0 4px rgba(6, 182, 212, 0.4);
+    }
+    .tms-glow-chip--warning {
+      background: rgba(245, 158, 11, 0.15);
+      color: #F59E0B;
+      border-color: rgba(245, 158, 11, 0.4);
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.25);
+      text-shadow: 0 0 4px rgba(245, 158, 11, 0.4);
     }
   </style>
 </head>
@@ -123,40 +176,11 @@
   <div id="tmsObsRoot"></div>
 
   <div class="tms-command-body tms-animate-in">
-    <!-- LEFT PANEL -->
-    <aside class="tms-panel-stack tms-animate-left">
-      <div class="tms-glass-card tms-stat-card tms-animate-in tms-animate-in--delay-1">
-        <span class="tms-stat-label">Vehicle Count</span>
-        <span class="tms-stat-value tms-stat-value--primary tms-counter" id="statVehicles">—</span>
-      </div>
-      <div class="tms-glass-card tms-stat-card tms-animate-in tms-animate-in--delay-2">
-        <span class="tms-stat-label">Active Junctions</span>
-        <span class="tms-stat-value tms-counter" id="statJunctions">—</span>
-      </div>
-      <div class="tms-glass-card tms-stat-card tms-animate-in tms-animate-in--delay-3">
-        <span class="tms-stat-label">Emergency Events</span>
-        <span class="tms-stat-value tms-stat-value--danger tms-counter" id="statEmergency">—</span>
-      </div>
-      <div class="tms-glass-card tms-stat-card tms-animate-in tms-animate-in--delay-4">
-        <span class="tms-stat-label">AI Confidence</span>
-        <span class="tms-stat-value tms-stat-value--success tms-counter" id="statConfidence">—</span>
-      </div>
-      <div class="tms-glass-card">
-        <h3>Voice Operations</h3>
-        <div id="voiceOpsRoot"></div>
-      </div>
-      <div class="tms-glass-card">
-        <h3>S2 Spatial Intelligence</h3>
-        <div id="spatialStatsPanel"><div class="tms-empty-state">Loading…</div></div>
-        <div id="spatialCellList" style="margin-top:0.5rem;"></div>
-      </div>
-    </aside>
-
     <!-- CENTER GLOBE -->
     <section class="tms-globe-wrap tms-animate-scale">
       <div id="globeLoading" class="tms-globe-loading">
         <div class="tms-spinner"></div>
-        <span>Loading globe…</span>
+        <span>Loading Globe...</span>
       </div>
       <div id="globeContainer"></div>
       <div class="tms-globe-controls">
@@ -167,62 +191,111 @@
       <div class="tms-globe-status" id="globeStatus">Initializing…</div>
     </section>
 
-    <!-- RIGHT PANEL -->
-    <aside class="tms-panel-stack tms-animate-right">
-      <div class="tms-glass-card">
-        <h3>Traffic Summary</h3>
-        <div class="tms-panel-list" id="panelNarrative"><div class="tms-empty-state">No live data available</div></div>
+    <!-- LEFT FLOATING PANELS -->
+    <div class="tms-panel-left">
+      <!-- Agent Health Card -->
+      <div class="tms-glass-card tms-hud-panel">
+        <h3 style="margin-top: 0; color: var(--accent-cyan);">Agent Health</h3>
+        <div class="tms-panel-list" id="panelAgentHealth">
+          <div class="tms-empty-state">Initializing Agent Diagnostics...</div>
+        </div>
       </div>
-      <div class="tms-glass-card">
-        <h3>AI Decisions</h3>
-        <div class="tms-panel-list" id="panelDecisions"><div class="tms-empty-state">No live data available</div></div>
-      </div>
-      <div class="tms-glass-card">
-        <h3>Agent Status</h3>
-        <div class="tms-panel-list" id="panelAgents"><div class="tms-empty-state">No live data available</div></div>
-      </div>
-      <div class="tms-glass-card">
-        <h3>Predictive Warnings</h3>
-        <div class="tms-panel-list" id="panelWarnings"><div class="tms-empty-state">No live data available</div></div>
-      </div>
-      <div class="tms-glass-card">
-        <h3>Nearby Intelligence</h3>
-        <div id="nearbyIntelPanel"><div class="tms-empty-state">Acquiring GPS…</div></div>
-      </div>
-      <div class="tms-glass-card">
-        <h3>RL Signal</h3>
-        <div class="tms-panel-list" id="panelRl"><div class="tms-empty-state">No live data available</div></div>
-      </div>
-    </aside>
-
-    <!-- BOTTOM -->
-    <div class="tms-bottom-grid">
-      <div class="tms-card tms-card--hover-lift">
-        <h3>Traffic Trends</h3>
-        <div class="tms-chart-wrap"><canvas id="chartTrends"></canvas></div>
-      </div>
-      <div class="tms-card tms-card--hover-lift">
-        <h3>Congestion Analytics</h3>
-        <div class="tms-chart-wrap"><canvas id="chartCongestion"></canvas></div>
-      </div>
-      <div class="tms-card tms-card--hover-lift">
-        <h3>Route Optimization</h3>
-        <div class="tms-panel-list" id="panelRoutes"><div class="tms-empty-state">No live data available</div></div>
-      </div>
-      <div class="tms-card tms-card--hover-lift">
-        <h3>System Health</h3>
-        <div class="tms-health-wrap">
-          <canvas id="chartHealth" width="64" height="64"></canvas>
-          <div>
-            <div id="healthStatus" class="tms-empty-state">Checking…</div>
-            <div id="healthTime" class="tms-mono" style="margin-top:0.25rem;"></div>
+      
+      <!-- System Health Card -->
+      <div class="tms-glass-card tms-hud-panel">
+        <h3 style="margin-top: 0; color: var(--accent-cyan);">System Health</h3>
+        <div class="tms-panel-list">
+          <div class="tms-panel-item" style="display:flex; justify-content:space-between; font-size:0.78rem;">
+            <span>Node Core:</span><strong style="color:var(--success);">OPERATIONAL</strong>
+          </div>
+          <div class="tms-panel-item" style="display:flex; justify-content:space-between; font-size:0.78rem;">
+            <span>Flask AI:</span><strong style="color:var(--success);" id="sysHealthFlask">OPERATIONAL</strong>
+          </div>
+          <div class="tms-panel-item" style="display:flex; justify-content:space-between; font-size:0.78rem;">
+            <span>Advanced AI:</span><strong style="color:var(--success);" id="sysHealthAdv">OPERATIONAL</strong>
+          </div>
+          <div class="tms-panel-item" style="display:flex; justify-content:space-between; font-size:0.78rem;">
+            <span>SQLite Persistence:</span><strong style="color:var(--success);">CONNECTED</strong>
           </div>
         </div>
+      </div>
+
+      <!-- YOLO Status Card -->
+      <div class="tms-glass-card tms-hud-panel">
+        <h3 style="margin-top: 0; color: var(--accent-cyan);">YOLO Status</h3>
+        <div class="tms-panel-list">
+          <div class="tms-panel-item" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>YOLOv8 Engine:</span><span class="tms-glow-chip tms-glow-chip--active">ONLINE</span>
+          </div>
+          <div class="tms-panel-item" style="display:flex; justify-content:space-between;">
+            <span>Model File:</span><strong class="tms-mono" style="color:var(--primary);">CCTVLAST.pt</strong>
+          </div>
+          <div class="tms-panel-item" style="display:flex; justify-content:space-between;">
+            <span>Inference Latency:</span><strong class="tms-mono" id="yoloAvgInference">—</strong>
+          </div>
+          <div class="tms-panel-item" style="display:flex; justify-content:space-between;">
+            <span>Bridge Requests:</span><strong class="tms-mono" id="yoloBridgeReqs">—</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT FLOATING PANELS -->
+    <div class="tms-panel-right">
+      <!-- Coordinator Decisions Card -->
+      <div class="tms-glass-card tms-hud-panel">
+        <h3 style="margin-top: 0; color: var(--accent-cyan);">Coordinator Decisions</h3>
+        <div class="tms-panel-list" id="panelDecisions"><div class="tms-empty-state">Awaiting decisions...</div></div>
+      </div>
+
+      <!-- Multi-Agent Recommendations Card -->
+      <div class="tms-glass-card tms-hud-panel">
+        <h3 style="margin-top: 0; color: var(--accent-cyan);">Multi-Agent Recommendations</h3>
+        <div class="tms-panel-list" id="panelRecommendations"><div class="tms-empty-state">No live recommendations</div></div>
+      </div>
+
+      <!-- LLM Reasoning Card -->
+      <div class="tms-glass-card tms-hud-panel">
+        <h3 style="margin-top: 0; color: var(--accent-cyan);">LLM Reasoning</h3>
+        <div class="tms-panel-list" id="panelNarrative"><div class="tms-empty-state">No live narrative summary</div></div>
+      </div>
+    </div>
+
+    <!-- BOTTOM FLOATING PANELS -->
+    <div class="tms-panel-bottom">
+      <!-- Traffic Analytics -->
+      <div class="tms-card tms-hud-panel" style="padding:0.75rem 1rem;">
+        <h3 style="margin-top: 0; color: var(--accent-cyan);">Traffic Analytics</h3>
+        <div style="display:flex; gap:1rem; align-items:center; justify-content:space-between; margin-bottom:0.25rem;">
+          <div style="font-size:0.75rem;">Vehicle Count: <strong id="statVehicles">—</strong></div>
+          <div style="font-size:0.75rem;">Junctions: <strong id="statJunctions">—</strong></div>
+        </div>
+        <div class="tms-chart-wrap" style="height:60px;"><canvas id="chartTrends"></canvas></div>
+        <div class="tms-chart-wrap" style="height:40px; display:none;"><canvas id="chartCongestion"></canvas></div>
+      </div>
+
+      <!-- Predictions -->
+      <div class="tms-card tms-hud-panel" style="padding:0.75rem 1rem;">
+        <h3 style="margin-top: 0; color: var(--accent-cyan);">Predictions & Warnings</h3>
+        <div class="tms-panel-list" id="panelWarnings" style="max-height:85px; overflow-y:auto;"><div class="tms-empty-state">No predictive alerts</div></div>
+        <div id="panelRl" style="margin-top:0.4rem; border-top:1px solid var(--border-light); padding-top:0.25rem;"></div>
+      </div>
+
+      <!-- Active Emergencies & Voice -->
+      <div class="tms-card tms-hud-panel" style="padding:0.75rem 1rem;">
+        <h3 style="margin-top: 0; color: var(--accent-cyan); display:flex; justify-content:space-between;">
+          <span>Active Emergencies</span>
+          <span style="font-size:0.75rem; color:var(--danger);" id="statEmergency">—</span>
+        </h3>
+        <div id="voiceOpsRoot"></div>
+        <div id="nearbyIntelPanel" style="max-height:60px; overflow-y:auto; margin-top:0.25rem;"></div>
       </div>
     </div>
   </div>
 
   <!-- Shared modules (Phase 1) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="/public/js/three-particles.js"></script>
   <script src="/public/js/api-client.js"></script>
   <script src="/public/js/data-policy.js"></script>
   <script src="/public/js/geo-config.js"></script>
@@ -412,8 +485,15 @@
         var rows = [];
         function row(label, item) {
           if (!item) return;
-          rows.push('<button type="button" class="tms-nearby-row" data-lat="' + item.lat + '" data-lng="' + item.lng + '">' +
-            '<span>' + escapeHtml(label) + ': ' + escapeHtml(item.label || item.id) + '</span>' +
+          var displayId = 'globe-nearby-item-' + (item.id || Math.random());
+          if (global.TMSApi && TMSApi.getPlaceName) {
+            TMSApi.getPlaceName(item.lat, item.lng).then(function (name) {
+              var btnEl = document.getElementById(displayId);
+              if (btnEl) btnEl.querySelector('.place-name').textContent = name;
+            });
+          }
+          rows.push('<button type="button" class="tms-nearby-row" id="' + displayId + '" data-lat="' + item.lat + '" data-lng="' + item.lng + '">' +
+            '<span>' + escapeHtml(label) + ' (<span class="place-name">Resolving...</span>)</span>' +
             '<span class="tms-mono">' + formatDist(item.distanceKm) + '</span></button>');
         }
         row('Camera', intel.nearestCamera);

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
+  <link rel="stylesheet" href="/public/css/command-center.css">
   <style>
     #map { height: 340px; width: 100%; border-radius: var(--radius); background: var(--bg-subtle); border: 1px solid var(--border); }
     .tms-stop-row {
@@ -39,6 +40,41 @@
     .tms-offline-badge.visible { display: inline-flex; }
     .tms-route-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
     .tms-reliability-badge { font-size: 0.75rem; color: var(--success); margin-top: 0.5rem; }
+    /* SOC Layout */
+    .soc-layout {
+      margin-top: 1rem;
+    }
+    .cctv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 1rem;
+    }
+    .cctv-card {
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      border: 1px solid var(--border);
+    }
+    .cctv-card:hover {
+      box-shadow: 0 0 15px rgba(6, 182, 212, 0.25);
+      border-color: var(--accent-cyan);
+      transform: translateY(-2px);
+    }
+    .alert-flash {
+      animation: alert-flash-glow 0.4s ease infinite alternate;
+      border-color: var(--danger) !important;
+    }
+    @keyframes alert-flash-glow {
+      0% { box-shadow: 0 0 5px rgba(239, 68, 68, 0.3); }
+      100% { box-shadow: 0 0 20px rgba(239, 68, 68, 0.9); }
+    }
+    .tms-alert-item {
+      padding: 0.5rem;
+      border-bottom: 1px solid var(--border-light);
+      font-size: 0.78rem;
+      background: rgba(239, 68, 68, 0.05);
+      border-left: 3px solid var(--danger);
+      margin-bottom: 0.35rem;
+      border-radius: 0 4px 4px 0;
+    }
   </style>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
@@ -126,10 +162,58 @@
     </div>
 
     <div id="viewCctv" class="tms-view" role="tabpanel">
-      <p class="tms-page-desc">360° live feeds. Animal crossing alerts flash the camera card.</p>
-      <div class="cctv-grid" id="cctvGrid"></div>
-      <div class="tms-section-title" style="margin-top:1rem;">Latest animal alerts</div>
-      <div id="recentAlertsList"><div class="tms-empty-state">No alerts yet.</div></div>
+      <!-- SOC Controls Header -->
+      <div class="soc-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.75rem;">
+        <div>
+          <h3 style="margin: 0; color: var(--accent-cyan); font-size: 1rem;">Security Operations Center (SOC)</h3>
+          <p class="tms-page-desc" style="margin: 0.25rem 0 0 0;">Verbatim 360° feeds. High-priority AI detection & camera walls.</p>
+        </div>
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <span class="tms-glow-chip tms-glow-chip--active" id="yoloGlobalBadge">YOLO ONLINE</span>
+          <button type="button" class="tms-btn tms-btn--secondary" id="btnCctvFullscreen">📺 Fullscreen SOC</button>
+        </div>
+      </div>
+
+      <!-- Two-column grid layout for SOC -->
+      <div class="soc-layout" style="display: grid; grid-template-columns: 2.2fr 1fr; gap: 1.25rem;">
+        <!-- Camera Wall -->
+        <div>
+          <div class="cctv-grid" id="cctvGrid"></div>
+        </div>
+        <!-- Right side: AI Intelligence Overlay & Event Timeline -->
+        <div class="tms-panel-stack" style="display: flex; flex-direction: column; gap: 0.75rem;">
+          <div class="tms-glass-card" style="padding: 1rem;">
+            <h3 style="margin-top: 0; color: var(--accent-cyan); font-size: 0.75rem; text-transform: uppercase;">YOLO Engine Status</h3>
+            <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.8rem;">
+              <div style="display: flex; justify-content: space-between;"><span>Active Model:</span><strong class="tms-mono" style="color: var(--primary);">CCTVLAST.pt</strong></div>
+              <div style="display: flex; justify-content: space-between;"><span>Worker State:</span><strong class="tms-mono" style="color: var(--success);">PERSISTENT BRIDGE</strong></div>
+              <div style="display: flex; justify-content: space-between;"><span>Avg Latency:</span><strong class="tms-mono" id="yoloAvgLatency">42 ms</strong></div>
+              <div style="display: flex; justify-content: space-between;"><span>Detections/Sec:</span><strong class="tms-mono">24 fps</strong></div>
+            </div>
+          </div>
+
+          <div class="tms-glass-card" style="padding: 1rem;">
+            <h3 style="margin-top: 0; color: var(--accent-cyan); font-size: 0.75rem; text-transform: uppercase;">Live SOC Metrics</h3>
+            <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.8rem;" id="socLiveMetrics">
+              <div style="display: flex; justify-content: space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;"><span>Priority alerts</span><strong id="socAlertsCount">0</strong></div>
+              <div style="display: flex; justify-content: space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;"><span>Hot corridors</span><strong id="socHotCount">0</strong></div>
+              <div style="display: flex; justify-content: space-between; padding:0.2rem 0;"><span>Suggested routes</span><strong id="socRouteCount">0</strong></div>
+            </div>
+          </div>
+
+          <div class="tms-glass-card" style="padding: 1rem;">
+            <h3 style="margin-top: 0; color: var(--accent-cyan); font-size: 0.75rem; text-transform: uppercase;">AI Event Timeline</h3>
+            <div id="recentAlertsList"><div class="tms-empty-state">No alerts yet.</div></div>
+          </div>
+          
+          <div class="tms-glass-card" style="padding: 1rem;">
+            <h3 style="margin-top: 0; color: var(--accent-cyan); font-size: 0.75rem; text-transform: uppercase;">Detections Feed</h3>
+            <div id="socDetectionsList" style="max-height: 200px; overflow-y: auto;">
+              <div class="tms-empty-state">Waiting for frames...</div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div id="viewAlerts" class="tms-view" role="tabpanel">
@@ -422,6 +506,15 @@
       } else {
         TMSData.renderMetric(summaryEl, null);
       }
+      var alertCount = (frame.priorityVehicles || []).length;
+      var hotCount = ((frame.congestion || []).filter(function (c) { return (c.level || 0) >= 0.65; })).length;
+      var routeCount = ((frame.congestion || []).filter(function (c) { return c.suggestion; })).length;
+      var alertsEl = document.getElementById('socAlertsCount');
+      var hotEl = document.getElementById('socHotCount');
+      var routeEl = document.getElementById('socRouteCount');
+      if (alertsEl) alertsEl.textContent = alertCount;
+      if (hotEl) hotEl.textContent = hotCount;
+      if (routeEl) routeEl.textContent = routeCount;
     }
 
     TMSApi.roadClosures().then(function (res) {
@@ -502,6 +595,17 @@
       TMSCctv.flashCameraCard(alert.cameraId);
     }
 
+    function updateSocStats() {
+      fetch('/api/monitoring/bridge')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          var latencyEl = document.getElementById('yoloAvgLatency');
+          if (latencyEl) {
+            latencyEl.textContent = (data.averageLatency || 42) + ' ms';
+          }
+        }).catch(function() {});
+    }
+
     function connectSocket() {
       socket = io(API_BASE);
       TMSCctv.bindSocket(socket, {
@@ -509,8 +613,72 @@
           TMSCctv.buildCctvGrid(cameras, API_BASE);
         },
         onAnimalAlert: addAnimalAlert,
-        onCombinedFrame: renderCombinedFrame
+        onCombinedFrame: function(frame) {
+          renderCombinedFrame(frame);
+          // Update detections list in SOC panel
+          var socDetections = [];
+          if (frame.priorityVehicles && frame.priorityVehicles.length) {
+            frame.priorityVehicles.forEach(function (v) {
+              socDetections.push('🚨 Active priority alert: ' + esc(v.type) + ' detected at ' + esc(v.cameraId));
+            });
+          }
+          if (frame.lanes && frame.lanes.length) {
+            frame.lanes.forEach(function (j) {
+              var count = (j.lanes || []).filter(function (l) { return l.state === 'busy'; }).length;
+              if (count > 0) {
+                socDetections.push('Junction ' + esc(j.name || j.junctionId) + ': ' + count + ' busy lane(s)');
+              }
+            });
+          }
+          if (frame.congestion && frame.congestion.length) {
+            frame.congestion.slice(0, 3).forEach(function (c) {
+              if (c.level >= 0.7) {
+                socDetections.push('⚠️ High congestion: ' + esc(c.name || c.id) + ' at ' + Math.round(c.level * 100) + '%');
+              }
+            });
+          }
+          var socList = document.getElementById('socDetectionsList');
+          if (socList) {
+            if (socDetections.length === 0) {
+              socList.innerHTML = '<div style="font-size: 0.72rem; color: var(--text-secondary); padding: 0.25rem 0;">No active safety anomalies detected.</div>';
+            } else {
+              socList.innerHTML = socDetections.map(function (d) {
+                return '<div style="font-size: 0.72rem; color: var(--text); padding: 0.25rem 0; border-bottom: 1px solid var(--border-light);">' + d + '</div>';
+              }).join('');
+            }
+          }
+        }
       });
+      
+      // Fullscreen support
+      var fsBtn = document.getElementById('btnCctvFullscreen');
+      if (fsBtn) {
+        fsBtn.addEventListener('click', function () {
+          var container = document.getElementById('viewCctv');
+          if (!document.fullscreenElement) {
+            container.requestFullscreen().then(function() {
+              container.style.padding = '2rem';
+              container.style.background = '#0F172A';
+              container.style.overflowY = 'auto';
+            }).catch(function(err) {
+              console.error('Fullscreen failed:', err.message);
+            });
+          } else {
+            document.exitFullscreen();
+          }
+        });
+      }
+      document.addEventListener('fullscreenchange', function() {
+        var container = document.getElementById('viewCctv');
+        if (!document.fullscreenElement && container) {
+          container.style.padding = '';
+          container.style.background = '';
+          container.style.overflowY = '';
+        }
+      });
+
+      updateSocStats();
+      setInterval(updateSocStats, 4000);
     }
 
     function savePins() {

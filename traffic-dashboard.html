@@ -3,57 +3,208 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dashboard — Traffic AI Platform</title>
+  <title>Operations Dashboard — NEXUS Command</title>
   <link rel="stylesheet" href="/public/css/theme.css">
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
+  <link rel="stylesheet" href="/public/css/command-center.css">
+  <style>
+    body { margin: 0; }
+    .tms-dashboard-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1.75rem;
+    }
+    .tms-dashboard-header h1 {
+      margin: 0 0 0.25rem;
+    }
+    .tms-dashboard-header p {
+      margin: 0;
+    }
+    .tms-dashboard-header .header-right {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .tms-dashboard-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.75rem;
+    }
+    .stat-card {
+      background: rgba(24, 36, 56, 0.85);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(6, 182, 212, 0.15);
+      border-radius: 12px;
+      padding: 1.15rem 1.25rem;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.25s ease;
+    }
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      border-radius: 1px;
+    }
+    .stat-card--blue::before { background: linear-gradient(90deg, #3B82F6, transparent); }
+    .stat-card--amber::before { background: linear-gradient(90deg, #F59E0B, transparent); }
+    .stat-card--green::before { background: linear-gradient(90deg, #10B981, transparent); }
+    .stat-card--red::before { background: linear-gradient(90deg, #EF4444, transparent); }
+
+    .stat-card:hover {
+      border-color: rgba(6, 182, 212, 0.3);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      transform: translateY(-2px);
+    }
+    .stat-card .stat-label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #64748B;
+      margin-bottom: 0.4rem;
+    }
+    .stat-card .stat-value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.8rem;
+      font-weight: 800;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-card .stat-value--blue { color: #3B82F6; }
+    .stat-card .stat-value--amber { color: #F59E0B; }
+    .stat-card .stat-value--green { color: #10B981; }
+    .stat-card .stat-value--red { color: #EF4444; }
+
+    .stat-card .stat-delta {
+      font-size: 0.68rem;
+      margin-top: 0.3rem;
+      font-weight: 600;
+    }
+    .stat-card .stat-delta--up { color: #10B981; }
+    .stat-card .stat-delta--down { color: #EF4444; }
+
+    .tms-dashboard-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 1.25rem;
+    }
+    .panel-card {
+      background: rgba(24, 36, 56, 0.85);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(6, 182, 212, 0.15);
+      border-radius: 12px;
+      padding: 1.15rem 1.25rem;
+      position: relative;
+    }
+    .panel-card h3 {
+      margin: 0 0 0.75rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #06B6D4;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .panel-card h3::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: linear-gradient(90deg, rgba(6, 182, 212, 0.2), transparent);
+    }
+    .last-update {
+      margin-top: 1.25rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      color: #475569;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .last-update .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: #10B981;
+      box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
+    }
+    @media (max-width: 960px) {
+      .tms-dashboard-stats { grid-template-columns: repeat(2, 1fr); }
+      .tms-dashboard-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .tms-dashboard-stats { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
-<body class="tms-app tms-platform tms-bg-gradient">
+<body class="tms-app tms-platform tms-bg-gradient tms-grid-bg">
   <div id="tmsNavRoot"></div>
   <div id="tmsObsRoot"></div>
-  <main class="tms-main tms-platform__main tms-animate-in">
-    <div class="tms-page-header">
-      <h1 class="tms-page-title">Operations Dashboard</h1>
-      <p class="tms-page-desc">Live network metrics from YOLO detection, agentic AI, and CCTV infrastructure.</p>
-    </div>
 
-    <div class="tms-dash-stats">
-      <div class="tms-glass-card tms-stat-card tms-card--hover-lift">
-        <span class="tms-stat-label">Vehicle Count</span>
-        <span class="tms-stat-value tms-stat-value--primary tms-counter" id="statVehicles">—</span>
+  <main class="tms-main tms-platform__main tms-animate-in" style="padding-top:1.75rem;">
+    <div class="tms-dashboard-header">
+      <div>
+        <h1 class="tms-page-title">Operations Dashboard</h1>
+        <p class="tms-page-desc">Live metrics from YOLO detection, multi-agent AI, and CCTV infrastructure.</p>
       </div>
-      <div class="tms-glass-card tms-stat-card tms-card--hover-lift">
-        <span class="tms-stat-label">Avg Congestion</span>
-        <span class="tms-stat-value tms-stat-value--warning tms-counter" id="statCongestion">—</span>
-      </div>
-      <div class="tms-glass-card tms-stat-card tms-card--hover-lift">
-        <span class="tms-stat-label">Open Lanes</span>
-        <span class="tms-stat-value tms-stat-value--success tms-counter" id="statLanes">—</span>
-      </div>
-      <div class="tms-glass-card tms-stat-card tms-card--hover-lift">
-        <span class="tms-stat-label">Priority Vehicles</span>
-        <span class="tms-stat-value tms-stat-value--danger tms-counter" id="statPriority">—</span>
+      <div class="header-right">
+        <span class="tms-badge tms-badge--live">LIVE</span>
+        <span class="tms-badge tms-badge--cyan">NEXUS v10</span>
       </div>
     </div>
 
-    <div class="tms-dash-grid">
-      <div class="tms-card">
+    <div class="tms-dashboard-stats">
+      <div class="stat-card stat-card--blue tms-animate-in tms-animate-in--delay-1">
+        <div class="stat-label">Vehicle Count</div>
+        <div class="stat-value stat-value--blue tms-counter" id="statVehicles">—</div>
+        <div class="stat-delta stat-delta--up" id="vehicleDelta"></div>
+      </div>
+      <div class="stat-card stat-card--amber tms-animate-in tms-animate-in--delay-2">
+        <div class="stat-label">Avg Congestion</div>
+        <div class="stat-value stat-value--amber tms-counter" id="statCongestion">—</div>
+        <div class="stat-delta" id="congestionDelta"></div>
+      </div>
+      <div class="stat-card stat-card--green tms-animate-in tms-animate-in--delay-3">
+        <div class="stat-label">Open Lanes</div>
+        <div class="stat-value stat-value--green tms-counter" id="statLanes">—</div>
+      </div>
+      <div class="stat-card stat-card--red tms-animate-in tms-animate-in--delay-4">
+        <div class="stat-label">Priority Vehicles</div>
+        <div class="stat-value stat-value--red tms-counter" id="statPriority">—</div>
+      </div>
+    </div>
+
+    <div class="tms-dashboard-grid">
+      <div class="panel-card tms-animate-in tms-animate-in--delay-3">
         <h3>Active Junctions</h3>
         <div id="junctionList"><div class="tms-skeleton tms-skeleton--block"></div></div>
       </div>
-      <div class="tms-panel-stack">
-        <div class="tms-card">
+      <div class="tms-panel-stack" style="gap:1.25rem;">
+        <div class="panel-card tms-animate-in tms-animate-in--delay-4">
           <h3>AI Decisions</h3>
           <div id="decisionsList"><div class="tms-empty-state">No live data available</div></div>
         </div>
-        <div class="tms-card">
+        <div class="panel-card tms-animate-in tms-animate-in--delay-5">
           <h3>Alerts &amp; Incidents</h3>
           <div id="alertsList"><div class="tms-empty-state">No live data available</div></div>
         </div>
       </div>
     </div>
-    <p class="tms-mono" style="margin-top:1rem;font-size:0.75rem;">Last updated: <span id="lastUpdate">—</span></p>
+
+    <div class="last-update">
+      <span class="dot"></span>
+      <span>Last sync: <span id="lastUpdate">—</span></span>
+    </div>
   </main>
 
   <script src="/public/js/api-client.js"></script>
@@ -83,14 +234,19 @@
       var junctions = d.lanes || [];
       TMSData.renderList(document.getElementById('junctionList'), junctions, function (j) {
         var open = (j.lanes || []).filter(function (l) { return l.state === 'open'; }).length;
-        return '<div class="tms-panel-item" style="padding:0.5rem 0;border-bottom:1px solid var(--border);">' +
-          '<strong>' + esc(j.name || j.junctionId) + '</strong>' +
-          '<div class="tms-mono" style="font-size:0.75rem;margin-top:0.2rem;">' + open + ' open lanes</div></div>';
+        var total = (j.lanes || []).length;
+        var pct = total ? Math.round((open / total) * 100) : 0;
+        var color = pct > 70 ? '#10B981' : pct > 40 ? '#F59E0B' : '#EF4444';
+        return '<div style="padding:0.55rem 0;border-bottom:1px solid rgba(59,130,246,0.08);display:flex;justify-content:space-between;align-items:center;">' +
+          '<div><strong style="color:#F1F5F9;">' + esc(j.name || j.junctionId) + '</strong>' +
+          '<div class="tms-mono" style="font-size:0.72rem;margin-top:0.15rem;color:#64748B;">' + open + '/' + total + ' lanes open</div></div>' +
+          '<div style="width:48px;height:4px;background:rgba(15,23,42,0.6);border-radius:2px;overflow:hidden;">' +
+          '<div style="width:' + pct + '%;height:100%;background:' + color + ';border-radius:2px;transition:width 0.6s ease;"></div></div></div>';
       });
 
       var decisions = d.panel || (d.decisions || []).map(function (x) { return x.recommendation || x.decision; });
       TMSData.renderList(document.getElementById('decisionsList'), decisions.filter(Boolean), function (t) {
-        return '<div style="padding:0.45rem 0;border-bottom:1px solid var(--border-light);font-size:0.85rem;">' + esc(t) + '</div>';
+        return '<div style="padding:0.45rem 0;border-bottom:1px solid rgba(59,130,246,0.08);font-size:0.82rem;color:#94A3B8;">' + esc(t) + '</div>';
       });
 
       var alerts = [];
@@ -101,8 +257,10 @@
         alerts.push({ title: (v.type || 'Emergency') + ' active', meta: v.cameraId, danger: true });
       });
       TMSData.renderList(document.getElementById('alertsList'), alerts, function (a) {
-        return '<div class="tms-alert-item" style="' + (a.danger ? '' : 'background:var(--warning-light);border-color:var(--warning);') + '">' +
-          '<strong>' + esc(a.title) + '</strong><div class="tms-mono" style="font-size:0.72rem;">' + esc(a.meta) + '</div></div>';
+        var bg = a.danger ? 'rgba(239,68,68,0.08)' : 'rgba(245,158,11,0.08)';
+        var bc = a.danger ? '#EF4444' : '#F59E0B';
+        return '<div style="background:' + bg + ';border-left:3px solid ' + bc + ';padding:0.55rem 0.85rem;margin-bottom:0.4rem;border-radius:0 6px 6px 0;">' +
+          '<strong style="font-size:0.82rem;">' + esc(a.title) + '</strong><div class="tms-mono" style="font-size:0.68rem;margin-top:0.15rem;color:#64748B;">' + esc(a.meta) + '</div></div>';
       });
 
       document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();

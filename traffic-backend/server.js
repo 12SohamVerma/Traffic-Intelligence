@@ -108,9 +108,32 @@ function requireRole(roles) {
   };
 }
 
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  message: { error: 'Too many requests', message: 'Rate limit exceeded, please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: 'Too many login attempts', message: 'Rate limit exceeded, please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
+
+app.use('/api/ai/', apiLimiter);
+app.use('/api/login', loginLimiter);
 
 // Serve root HTML (login, traffic-dashboard, traffic-management) from parent folder
 app.use(express.static(path.join(__dirname, '..')));
@@ -501,9 +524,9 @@ app.get('/api/monitoring/summary', async (req, res) => {
 
 // Rotating sample frames by feed type (independent indices).
 const FEED_SOURCE_DIRS = {
-  cctv: path.join(__dirname, '..', 'CCTV', 'valid', 'images'),
-  lane: path.join(__dirname, '..', 'Vehicle Detection 2.0.v1175-testv1.yolov8', 'valid', 'images'),
-  satellite: path.join(__dirname, '..', 'Statellite1', 'train', 'images'),
+  cctv: process.env.CCTV_DIR || path.join(__dirname, '..', 'CCTV', 'valid', 'images'),
+  lane: process.env.LANE_DIR || path.join(__dirname, '..', 'Vehicle Detection 2.0.v1175-testv1.yolov8', 'valid', 'images'),
+  satellite: process.env.SATELLITE_DIR || path.join(__dirname, '..', 'Statellite1', 'train', 'images'),
 };
 const feedState = {
   cctv: { files: null, index: 0 },
@@ -542,7 +565,11 @@ app.post('/detect-json', async (req, res) => {
   // JSON-only proxy (multipart/form-data expected)
   try {
     const pyBase = process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect';
-    const pyJsonUrl = pyBase.replace(/\/detect(\?.*)?$/i, '/detect-json');
+    let pyJsonUrl = pyBase.replace(/\/detect(\?.*)?$/i, '/detect-json');
+    const qParams = new URLSearchParams(req.query).toString();
+    if (qParams) {
+      pyJsonUrl += `?${qParams}`;
+    }
     const response = await axios.post(pyJsonUrl, req, {
       headers: {
         'content-type': req.headers['content-type'],
@@ -572,12 +599,13 @@ function cacheYoloDetection(cameraId, data) {
 
 async function handleDetectImage(req, res) {
   const feedType = getFeedType(req.query.type);
+  const model = req.query.model || null;
   const rtspUrl = (req.query.rtsp_url && String(req.query.rtsp_url)) || null;
   const imagePath = (req.body && req.body.imagePath) || (!rtspUrl ? getSampleImagePath(feedType) : null);
   if (!imagePath && !rtspUrl) return res.status(400).json({ error: 'No input image available' });
 
   try {
-    const result = await detectImageFromAI(imagePath, feedType, rtspUrl);
+    const result = await detectImageFromAI(imagePath, feedType, rtspUrl, model);
     res.setHeader('Content-Type', result.contentType || 'image/jpeg');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     return res.send(result.buffer);

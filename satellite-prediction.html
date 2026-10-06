@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Satellite Prediction — Traffic AI Command Center</title>
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/animations.css">
+  <link rel="stylesheet" href="/public/css/pages.css">
+  <link rel="stylesheet" href="/public/css/command-center.css">
+  <style>
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    .tms-sat-layout {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 1.5rem;
+      min-height: calc(100vh - var(--nav-height) - 2rem);
+      padding: 1.5rem 1.25rem 2rem;
+      max-width: 1440px;
+      margin: 0 auto;
+      box-sizing: border-box;
+    }
+    .tms-sat-main {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .tms-dropzone {
+      border: 2px dashed rgba(59, 130, 246, 0.4);
+      border-radius: var(--radius);
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      background: rgba(18, 27, 45, 0.4);
+      cursor: pointer;
+      transition: border-color var(--transition), background-color var(--transition);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .tms-dropzone:hover, .tms-dropzone.dragover {
+      border-color: var(--primary);
+      background: rgba(18, 27, 45, 0.8);
+    }
+    .tms-dropzone-icon {
+      font-size: 2.5rem;
+      color: var(--primary);
+    }
+    .tms-samples-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+      gap: 0.5rem;
+      margin-top: 0.5rem;
+    }
+    .tms-sample-thumb {
+      aspect-ratio: 16/10;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: border-color var(--transition), transform var(--transition);
+      background: #0f172a;
+    }
+    .tms-sample-thumb:hover {
+      border-color: var(--primary);
+      transform: scale(1.03);
+    }
+    .tms-sample-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .tms-preview-wrap {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .tms-img-card {
+      background: rgba(18, 27, 45, 0.6);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      aspect-ratio: 16/10;
+    }
+    .tms-img-card h4 {
+      margin: 0;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      border-bottom: 1px solid var(--border);
+      background: rgba(8, 17, 31, 0.6);
+    }
+    .tms-img-card .img-container {
+      flex: 1;
+      position: relative;
+      background: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .tms-img-card img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+    .tms-sat-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    @media (max-width: 1024px) {
+      .tms-sat-layout {
+        grid-template-columns: 1fr;
+      }
+      .tms-preview-wrap {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body class="tms-app tms-platform tms-bg-gradient">
+  <div id="tmsNavRoot"></div>
+  <div id="tmsObsRoot"></div>
+
+  <main class="tms-sat-layout tms-animate-in">
+    <!-- LEFT: Upload, Samples, Image Previews -->
+    <section class="tms-sat-main">
+      <div class="tms-page-header">
+        <h1 class="tms-page-title">Satellite Prediction &amp; Aerial Analysis</h1>
+        <p class="tms-page-desc">Upload high-resolution satellite/aerial images to perform YOLO segment count and congestion forecasting using Statellite_best.pt.</p>
+      </div>
+
+      <!-- Upload Zone -->
+      <div class="tms-glass-card">
+        <div class="tms-dropzone" id="dropzone">
+          <span class="tms-dropzone-icon">🛰️</span>
+          <h3 style="margin: 0; font-size: 1.1rem; color: var(--text);">Upload Aerial Image</h3>
+          <p style="margin: 0; font-size: 0.82rem; color: var(--text-secondary);">Drag &amp; drop an image here, or click to browse</p>
+          <input type="file" id="fileInput" accept="image/*" style="display: none;">
+        </div>
+      </div>
+
+      <!-- Predefined Samples -->
+      <div class="tms-glass-card">
+        <h3 style="margin-top: 0; margin-bottom: 0.5rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary);">Select Sample Aerial Image</h3>
+        <div class="tms-samples-grid" id="samplesGrid"></div>
+      </div>
+
+      <!-- Model Selector (Phase 10) -->
+      <div class="tms-glass-card">
+        <h3 style="margin-top: 0; margin-bottom: 0.5rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary);">Select YOLO Model</h3>
+        <select id="modelSelect" class="tms-input" style="background:var(--bg-subtle); color:var(--text); border:1px solid var(--border); border-radius:var(--radius-sm); font-size:0.8rem; padding:0.45rem; width:100%;">
+          <option value="Statellite_best.pt" selected>Statellite_best.pt (Active Model)</option>
+          <option value="Statellite_car_detection_best.pt">Statellite_car_detection_best.pt (Alternative)</option>
+          <option value="Statellite_last.pt">Statellite_last.pt (Last Training Checkpoint)</option>
+        </select>
+      </div>
+
+      <!-- Live Previews -->
+      <div class="tms-preview-wrap">
+        <div class="tms-img-card" id="cardOriginal">
+          <h4>Original Image</h4>
+          <div class="img-container">
+            <span class="tms-empty-state" id="originalPlaceholder">No image loaded</span>
+            <img id="imgOriginal" style="display:none;" alt="Original satellite feed">
+          </div>
+        </div>
+        <div class="tms-img-card" id="cardAnnotated">
+          <h4>Annotated Detections (YOLO Model: Statellite_best.pt)</h4>
+          <div class="img-container">
+            <span class="tms-empty-state" id="annotatedPlaceholder">Awaiting model inference…</span>
+            <img id="imgAnnotated" style="display:none;" alt="YOLO Model Output">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: AI Inference Metrics -->
+    <aside class="tms-sat-sidebar">
+      <div class="tms-glass-card tms-stat-card">
+        <span class="tms-stat-label">Vehicle Count</span>
+        <span class="tms-stat-value tms-stat-value--primary tms-counter" id="lblVehicles">—</span>
+      </div>
+
+      <div class="tms-glass-card tms-stat-card">
+        <span class="tms-stat-label">Density (Occupancy)</span>
+        <span class="tms-stat-value tms-stat-value--success" id="lblDensity">—</span>
+      </div>
+
+      <div class="tms-glass-card tms-stat-card">
+        <span class="tms-stat-label">Congestion Score</span>
+        <span class="tms-stat-value tms-stat-value--warning" id="lblCongestion">—</span>
+      </div>
+
+      <div class="tms-glass-card tms-stat-card">
+        <span class="tms-stat-label">Traffic Classification</span>
+        <span class="tms-stat-value" id="lblClassification">—</span>
+      </div>
+
+      <div class="tms-glass-card">
+        <h3 style="margin-top:0; margin-bottom: 0.5rem;">AI Inference Summary</h3>
+        <div id="summaryNarrative" class="tms-empty-state">Load and run an aerial image to trigger model analytics.</div>
+      </div>
+
+      <div class="tms-glass-card">
+        <h3 style="margin-top:0; margin-bottom: 0.5rem;">Connected Models</h3>
+        <div style="font-size:0.78rem; line-height:1.6;">
+          <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.25rem 0;">
+            <span>Model:</span><strong class="tms-mono" id="lblModelName">Statellite_best.pt</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.25rem 0;">
+            <span>YOLO Status:</span><span class="tms-badge tms-badge--success">ACTIVE</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; padding:0.25rem 0;">
+            <span>Framework:</span><span class="tms-mono">Ultralytics v8</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="/public/js/three-particles.js"></script>
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/observability-widget.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      TMSNav.mountNav('#tmsNavRoot', { activeId: 'satellite-prediction' });
+      TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+      TMSObservability.mount('#tmsObsRoot');
+
+      var SAMPLES = [
+        'DJI-00760-00001_jpg.rf.zqNEL6zY7be4D9suL183.jpg',
+        'DJI-00760-00002_jpg.rf.GSjzhfWqVFzvTTyHLjHI.jpg',
+        'DJI-00760-00003_jpg.rf.ZuUvo0sYGynu1kXNyhis.jpg',
+        'DJI_0005-0018_jpg.rf.E9rMgtkf9m7wtcyYc1F7.jpg',
+        'DJI_0005-0019_jpg.rf.CG6Hz9BPka05PYOcERZk.jpg'
+      ];
+
+      var dropzone = document.getElementById('dropzone');
+      var fileInput = document.getElementById('fileInput');
+      var samplesGrid = document.getElementById('samplesGrid');
+      var selectedFile = null;
+
+      // Populate samples list
+      samplesGrid.innerHTML = SAMPLES.map(function (filename) {
+        var path = '/Statellite1/train/images/' + filename;
+        return '<button type="button" class="tms-sample-thumb" data-filename="' + filename + '">' +
+          '<img src="' + path + '" alt="' + filename + '"></button>';
+      }).join('');
+
+      samplesGrid.querySelectorAll('.tms-sample-thumb').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var path = '/Statellite1/train/images/' + btn.dataset.filename;
+          loadSampleImage(path);
+        });
+      });
+
+      // Drag and drop handlers
+      dropzone.addEventListener('click', function () { fileInput.click(); });
+      dropzone.addEventListener('dragover', function (e) { e.preventDefault(); dropzone.classList.add('dragover'); });
+      dropzone.addEventListener('dragleave', function () { dropzone.classList.remove('dragover'); });
+      dropzone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+        if (e.dataTransfer.files.length) {
+          selectedFile = e.dataTransfer.files[0];
+          runPrediction(selectedFile);
+        }
+      });
+      fileInput.addEventListener('change', function () {
+        if (fileInput.files.length) {
+          selectedFile = fileInput.files[0];
+          runPrediction(selectedFile);
+        }
+      });
+
+      function loadSampleImage(url) {
+        // Fetch the image blob to upload it to model
+        fetch(url)
+          .then(function (res) { return res.blob(); })
+          .then(function (blob) {
+            selectedFile = new File([blob], 'sample.jpg', { type: 'image/jpeg' });
+            runPrediction(selectedFile);
+          });
+      }
+
+      function runPrediction(file) {
+        // Show original preview
+        var reader = new FileReader();
+        reader.onload = function (e) {
+          document.getElementById('imgOriginal').src = e.target.result;
+          document.getElementById('imgOriginal').style.display = 'block';
+          document.getElementById('originalPlaceholder').style.display = 'none';
+        };
+        reader.readAsDataURL(file);
+
+        // Clear previous results & show loading state
+        document.getElementById('imgAnnotated').style.display = 'none';
+        document.getElementById('annotatedPlaceholder').style.display = 'block';
+        document.getElementById('annotatedPlaceholder').textContent = 'Running model inference…';
+        document.getElementById('lblVehicles').textContent = '—';
+        document.getElementById('lblDensity').textContent = '—';
+        document.getElementById('lblCongestion').textContent = '—';
+        document.getElementById('lblClassification').textContent = '—';
+        document.getElementById('summaryNarrative').textContent = 'Analyzing aerial frame...';
+
+        // Get selected model
+        var modelSelect = document.getElementById('modelSelect');
+        var selectedModel = modelSelect ? modelSelect.value : 'Statellite_best.pt';
+
+        // Update UI labels
+        var lblModel = document.getElementById('lblModelName');
+        if (lblModel) lblModel.textContent = selectedModel;
+        var cardAnnotatedHeader = document.querySelector('#cardAnnotated h4');
+        if (cardAnnotatedHeader) cardAnnotatedHeader.textContent = 'Annotated Detections (YOLO Model: ' + selectedModel + ')';
+
+        // 1. Get Detections from /detect-json?type=satellite&model=...
+        var fd = new FormData();
+        fd.append('image', file);
+
+        fetch('/detect-json?type=satellite&model=' + encodeURIComponent(selectedModel), { method: 'POST', body: fd })
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            if (data.error) {
+              throw new Error(data.error);
+            }
+            var count = data.vehicle_count != null ? data.vehicle_count : 0;
+            var density = Math.min(100, Math.round((count / 15) * 100));
+            var score = Math.min(100, Math.round((count / 20) * 100));
+            var classification = data.traffic_level || 'LOW';
+
+            // Update stats
+            TMSData.animateCounter(document.getElementById('lblVehicles'), count);
+            document.getElementById('lblDensity').textContent = density + '%';
+            document.getElementById('lblCongestion').textContent = score + '%';
+            document.getElementById('lblClassification').textContent = classification;
+            
+            var classCls = classification === 'HIGH' ? 'tms-stat-value--danger' : (classification === 'MEDIUM' ? 'tms-stat-value--warning' : 'tms-stat-value--success');
+            document.getElementById('lblClassification').className = 'tms-stat-value ' + classCls;
+
+            // Update summary
+            var summary = selectedModel + ' completed processing. Detected ' + count + ' vehicle(s) in segment. ' +
+              'Calculated congestion score: ' + score + '% (Classification: ' + classification + '). ' +
+              (classification === 'HIGH' ? 'System recommends activating emergency traffic diversion lanes.' : 'Traffic flow is optimal.');
+            document.getElementById('summaryNarrative').textContent = summary;
+
+            // Save to localStorage for integration
+            localStorage.setItem('tms_last_satellite_prediction', JSON.stringify({
+              vehicleCount: count,
+              density: density,
+              congestionScore: score,
+              classification: classification,
+              timestamp: new Date().toLocaleTimeString(),
+              summary: summary
+            }));
+          })
+          .catch(function (err) {
+            document.getElementById('annotatedPlaceholder').textContent = 'Error: ' + err.message;
+            document.getElementById('summaryNarrative').textContent = 'Model execution failed.';
+          });
+
+        // 2. Fetch annotated image from /detect-image?type=satellite&model=...
+        var fdImg = new FormData();
+        fdImg.append('image', file);
+
+        fetch('/detect-image?type=satellite&model=' + encodeURIComponent(selectedModel), { method: 'POST', body: fdImg })
+          .then(function (res) { return res.blob(); })
+          .then(function (blob) {
+            var url = URL.createObjectURL(blob);
+            document.getElementById('imgAnnotated').src = url;
+            document.getElementById('imgAnnotated').style.display = 'block';
+            document.getElementById('annotatedPlaceholder').style.display = 'none';
+          })
+          .catch(function (err) {
+            console.error('Failed to load annotated image:', err);
+          });
+      }
+
+      // Re-run prediction when model is switched
+      var mSelect = document.getElementById('modelSelect');
+      if (mSelect) {
+        mSelect.addEventListener('change', function () {
+          if (selectedFile) {
+            runPrediction(selectedFile);
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

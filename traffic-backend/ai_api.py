@@ -73,8 +73,25 @@ def _read_frame_from_request():
     return frame, None
 
 
-def _predict_and_annotate(frame_bgr: np.ndarray, feed_type: str):
-    plot_model = _PLOT_MODELS.get(feed_type)
+def _predict_and_annotate(frame_bgr: np.ndarray, feed_type: str, model_name: str = None):
+    plot_model = None
+    if feed_type == "satellite" and model_name:
+        model_path = os.path.join(PROJECT_ROOT, "ai_models", model_name)
+        if os.path.exists(model_path):
+            try:
+                if not hasattr(app, "_dynamic_models"):
+                    app._dynamic_models = {}
+                if model_path not in app._dynamic_models:
+                    app._dynamic_models[model_path] = YOLO(model_path)
+                plot_model = app._dynamic_models[model_path]
+            except Exception as e:
+                print(f"Error loading dynamic model {model_name}: {e}")
+                plot_model = _PLOT_MODELS.get(feed_type)
+        else:
+            plot_model = _PLOT_MODELS.get(feed_type)
+    else:
+        plot_model = _PLOT_MODELS.get(feed_type)
+
     if plot_model is None:
         return None, None, f"{feed_type} plotting model not loaded"
 
@@ -119,12 +136,13 @@ def detect_image():
     feed_type = str(request.args.get("type", "cctv")).strip().lower()
     if feed_type not in ("cctv", "lane", "satellite"):
         feed_type = "cctv"
+    model_name = request.args.get("model")
 
     frame, err = _read_frame_from_request()
     if err:
         return jsonify({"error": err}), 400
 
-    annotated, _, vc_or_err = _predict_and_annotate(frame, feed_type)
+    annotated, _, vc_or_err = _predict_and_annotate(frame, feed_type, model_name)
     if annotated is None:
         return jsonify({"error": vc_or_err}), 500
 
@@ -147,12 +165,13 @@ def detect_json_new():
     feed_type = str(request.args.get("type", "cctv")).strip().lower()
     if feed_type not in ("cctv", "lane", "satellite"):
         feed_type = "cctv"
+    model_name = request.args.get("model")
 
     frame, err = _read_frame_from_request()
     if err:
         return jsonify({"error": err}), 400
 
-    _, r0, vc_or_err = _predict_and_annotate(frame, feed_type)
+    _, r0, vc_or_err = _predict_and_annotate(frame, feed_type, model_name)
     if r0 is None:
         return jsonify({"error": vc_or_err}), 500
 
@@ -296,4 +315,5 @@ except Exception as _rtsp_err:
     print("RTSP module not loaded:", _rtsp_err)
 
 if __name__ == "__main__":
-    app.run(port=5000)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)

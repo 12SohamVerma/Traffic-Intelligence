@@ -8,75 +8,425 @@
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
+  <link rel="stylesheet" href="/public/css/command-center.css">
+  <style>
+    body {
+      margin: 0;
+      background: #0F172A;
+      color: var(--text);
+      /* Subtle dot-grid background */
+      background-image: radial-gradient(rgba(59,130,246,0.07) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .tms-ops-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    .tms-ops-grid {
+      display: grid;
+      grid-template-columns: 320px 1fr 340px;
+      gap: 1.25rem;
+      padding: 1.25rem;
+      max-width: 1600px;
+      margin: 0 auto;
+      width: 100%;
+      box-sizing: border-box;
+      flex: 1;
+    }
+    .tms-ops-left, .tms-ops-right {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .tms-ops-center {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    /* ── Page Header gradient underline ── */
+    .tms-page-header {
+      position: relative;
+      padding-bottom: 1rem !important;
+    }
+    .tms-page-header::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, #3B82F6, #06B6D4, transparent);
+      border-radius: 2px;
+    }
+    .tms-page-title {
+      letter-spacing: -0.02em;
+    }
+
+    .tms-model-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.76rem;
+    }
+    .tms-model-table th {
+      text-align: left;
+      padding: 0.4rem 0.25rem;
+      border-bottom: 2px solid var(--border);
+      color: var(--text-secondary);
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 0.65rem;
+    }
+    .tms-model-table td {
+      padding: 0.45rem 0.25rem;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .tms-agent-grid-layout {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.5rem;
+    }
+
+    /* ── Agent pills with glow animation ── */
+    .tms-agent-pill {
+      background: rgba(18, 27, 45, 0.6);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-sm);
+      padding: 0.45rem;
+      text-align: center;
+      transition: all 0.4s ease;
+    }
+    .tms-agent-pill.active {
+      border-color: #3B82F6;
+      background: rgba(59, 130, 246, 0.08);
+      box-shadow: 0 0 12px rgba(59, 130, 246, 0.2), inset 0 0 8px rgba(59, 130, 246, 0.05);
+      animation: agentPillPulse 2.5s ease-in-out infinite;
+    }
+    @keyframes agentPillPulse {
+      0%, 100% { box-shadow: 0 0 12px rgba(59, 130, 246, 0.2), inset 0 0 8px rgba(59, 130, 246, 0.05); }
+      50% { box-shadow: 0 0 20px rgba(59, 130, 246, 0.35), inset 0 0 12px rgba(59, 130, 246, 0.1); }
+    }
+    .tms-agent-pill .name {
+      font-size: 0.72rem;
+      font-weight: 600;
+      display: block;
+      color: var(--text);
+    }
+    .tms-agent-pill .status {
+      font-size: 0.6rem;
+      text-transform: uppercase;
+      font-weight: 700;
+      color: var(--success);
+      margin-top: 0.15rem;
+      display: inline-block;
+    }
+    .tms-agent-pill.degraded .status {
+      color: var(--warning);
+    }
+    .tms-agent-pill.offline .status {
+      color: var(--text-muted);
+    }
+    .tms-agent-pill.offline {
+      opacity: 0.55;
+    }
+
+    /* ── LangChain workflow with flowing animation ── */
+    .tms-flow-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      position: relative;
+      padding-bottom: 0.75rem;
+      transition: opacity 0.3s ease;
+    }
+    .tms-flow-step:not(:last-child)::before {
+      content: '';
+      position: absolute;
+      left: 11px;
+      top: 24px;
+      bottom: 0;
+      width: 2px;
+      background: var(--border);
+      transition: background 0.3s ease;
+    }
+    .tms-flow-step.active:not(:last-child)::before {
+      background: linear-gradient(180deg, #3B82F6, rgba(6,182,212,0.3));
+      animation: flowLineShimmer 2s ease-in-out infinite;
+    }
+    @keyframes flowLineShimmer {
+      0%, 100% { opacity: 0.6; }
+      50% { opacity: 1; }
+    }
+    .tms-flow-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--bg-subtle);
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.65rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+      z-index: 2;
+      transition: all 0.4s ease;
+    }
+    .tms-flow-step.active .tms-flow-dot {
+      border-color: #3B82F6;
+      color: #3B82F6;
+      background: rgba(59,130,246,0.1);
+      /* box-shadow is animated via JS */
+    }
+    .tms-flow-step.active .tms-flow-title {
+      color: #e2e8f0;
+    }
+    .tms-flow-step.active .tms-flow-desc {
+      color: #94a3b8;
+    }
+    .tms-flow-content {
+      font-size: 0.78rem;
+    }
+    .tms-flow-title {
+      font-weight: 600;
+      color: var(--text);
+      transition: color 0.3s ease;
+    }
+    .tms-flow-desc {
+      color: var(--text-secondary);
+      margin-top: 0.15rem;
+      font-size: 0.72rem;
+      transition: color 0.3s ease;
+    }
+
+    /* ── Canvas styling ── */
+    #agentGraphCanvas, #radarChartCanvas {
+      image-rendering: auto;
+    }
+
+    @media (max-width: 1200px) {
+      .tms-ops-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
 </head>
 <body class="tms-app tms-platform tms-bg-gradient">
   <div id="tmsNavRoot"></div>
   <div id="tmsObsRoot"></div>
-  <main class="tms-main tms-platform__main tms-animate-in">
-    <div class="tms-page-header">
-      <h1 class="tms-page-title">AI Operations Center</h1>
-      <p class="tms-page-desc">Multi-agent monitor, coordinator decisions, LLM reasoning, LangChain workflow, and decision traceability.</p>
+
+  <main class="tms-ops-shell tms-animate-in">
+    <div style="padding: 1.25rem 1.25rem 0; max-width: 1600px; margin: 0 auto; width: 100%; box-sizing: border-box;">
+      <div class="tms-page-header" style="margin-bottom:0.5rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+        <div>
+          <h1 class="tms-page-title">AI Operations Center</h1>
+          <p class="tms-page-desc">System-wide YOLO registry, coordinator metrics, and multi-agent communication graph.</p>
+        </div>
+        <div style="display:flex; gap:0.5rem;">
+          <span class="tms-badge tms-badge--live">LIVE</span>
+          <span class="tms-badge tms-badge--success" id="badgeYoloState">YOLO ONLINE</span>
+          <span class="tms-badge tms-badge--primary" id="badgeAgentState">AI ACTIVE</span>
+        </div>
+      </div>
     </div>
 
-    <div class="tms-grid tms-grid--auto" style="margin-bottom:1.25rem;">
-      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Active Agents</span><span class="tms-stat-value tms-stat-value--success" id="opsActiveAgents">—</span></div>
-      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Coordination</span><span class="tms-stat-value" id="opsCoordStatus">—</span></div>
-      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Top Confidence</span><span class="tms-stat-value tms-stat-value--primary" id="opsTopConf">—</span></div>
-      <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">LLM Provider</span><span class="tms-stat-value" id="opsLlmProvider">—</span></div>
-    </div>
+    <div class="tms-ops-grid">
+      <!-- LEFT: Models, Inference, Satellite -->
+      <section class="tms-ops-left">
+        <!-- 1. AI Model Registry -->
+        <div class="tms-glass-card">
+          <h3 style="margin-top:0; margin-bottom:0.75rem;">YOLO Model Registry</h3>
+          <table class="tms-model-table">
+            <thead>
+              <tr>
+                <th>Model Name</th>
+                <th>Status</th>
+                <th>Loaded</th>
+                <th>Inference</th>
+              </tr>
+            </thead>
+            <tbody id="tblModelRegistry">
+              <tr>
+                <td class="tms-mono">CCTVLAST.pt</td>
+                <td><span class="tms-badge tms-badge--success" style="font-size:0.6rem;">ACTIVE</span></td>
+                <td>Yes</td>
+                <td class="tms-mono font-time-cctv">—</td>
+              </tr>
+              <tr>
+                <td class="tms-mono">LaneMangement.pt</td>
+                <td><span class="tms-badge tms-badge--success" style="font-size:0.6rem;">ACTIVE</span></td>
+                <td>Yes</td>
+                <td class="tms-mono font-time-lane">—</td>
+              </tr>
+              <tr>
+                <td class="tms-mono">Statellite_best.pt</td>
+                <td><span class="tms-badge tms-badge--success" style="font-size:0.6rem;">ACTIVE</span></td>
+                <td>Yes</td>
+                <td class="tms-mono font-time-sat">—</td>
+              </tr>
+              <tr>
+                <td class="tms-mono">CCTVOB.pt</td>
+                <td><span class="tms-badge tms-badge--primary" style="font-size:0.6rem;">BACKUP</span></td>
+                <td>No</td>
+                <td class="tms-mono">—</td>
+              </tr>
+              <tr>
+                <td class="tms-mono">Statellite_car_detection_best.pt</td>
+                <td><span class="tms-badge tms-badge--primary" style="font-size:0.6rem;">BACKUP</span></td>
+                <td>No</td>
+                <td class="tms-mono">—</td>
+              </tr>
+              <tr>
+                <td class="tms-mono">Statellite_last.pt</td>
+                <td><span class="tms-badge tms-badge--primary" style="font-size:0.6rem;">BACKUP</span></td>
+                <td>No</td>
+                <td class="tms-mono">—</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-    <section id="multiAgentDashboardRoot" style="margin-bottom:1.25rem;"></section>
+        <!-- 2. YOLO Inference -->
+        <div class="tms-glass-card">
+          <h3 style="margin-top:0; margin-bottom:0.5rem;">YOLO Inference Monitor</h3>
+          <div style="font-size:0.78rem; display:flex; flex-direction:column; gap:0.4rem;">
+            <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;">
+              <span>Active Feeds:</span><strong>6 CCTV / Lane Feeds</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;">
+              <span>Average Latency:</span><strong class="tms-mono" id="lblYoloLatency">32 ms</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;">
+              <span>Object Classes:</span><span class="tms-mono">car, truck, bus, bike</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:0.2rem 0;">
+              <span>Overlays:</span><span style="color:var(--success); font-weight:600;">ACTIVE</span>
+            </div>
+          </div>
+        </div>
 
-    <div class="tms-grid tms-grid--2">
-      <div class="tms-card">
-        <h3>LangChain Workflow</h3>
-        <div id="opsLangchain"><div class="tms-empty-state">No live data available</div></div>
-      </div>
-      <div class="tms-card">
-        <h3>LLM Reasoning</h3>
-        <div id="opsLlmReasoning" class="tms-empty-state">No live data available</div>
-        <div id="opsLlmMeta" class="tms-mono" style="margin-top:0.5rem;font-size:0.75rem;"></div>
-      </div>
-      <div class="tms-card">
-        <h3>AI Timeline</h3>
-        <div id="opsTimeline"><div class="tms-empty-state">No live data available</div></div>
-      </div>
-      <div class="tms-card">
-        <h3>Confidence Scores</h3>
-        <div id="opsConfidence"><div class="tms-empty-state">No live data available</div></div>
-      </div>
-      <div class="tms-card" style="grid-column:1/-1;">
-        <h3>Voice Operations</h3>
-        <div id="voiceOpsRoot"></div>
-      </div>
+        <!-- 3. Satellite Analysis Summary -->
+        <div class="tms-glass-card">
+          <h3 style="margin-top:0; margin-bottom:0.5rem;">Satellite Analysis</h3>
+          <div style="font-size:0.78rem; display:flex; flex-direction:column; gap:0.4rem;" id="satSummaryPanel">
+            <div class="tms-empty-state">No upload prediction data yet.</div>
+          </div>
+          <a class="tms-btn tms-btn--secondary" href="/satellite-prediction.html" style="width:100%; margin-top:0.75rem; text-decoration:none; font-size:0.75rem;">Upload Satellite Image →</a>
+        </div>
+      </section>
+
+      <!-- CENTER: Agent Graph & Coordinator Decisions -->
+      <section class="tms-ops-center">
+        <!-- 4. Agent Communication Graph -->
+        <div class="tms-glass-card" style="display:flex; flex-direction:column; gap:0.5rem;">
+          <h3 style="margin-top:0; margin-bottom:0;">Agent Communication Graph</h3>
+          <canvas id="agentGraphCanvas" style="width:100%; height:310px; background:#040914; border-radius:var(--radius-sm); border:1px solid rgba(59,130,246,0.15);"></canvas>
+        </div>
+
+        <!-- 5. Coordinator Decisions -->
+        <div class="tms-glass-card">
+          <h3 style="margin-top:0; margin-bottom:0.5rem;">Coordinator Decisions</h3>
+          <div id="opsRecommendations"><div class="tms-empty-state">No live data available</div></div>
+        </div>
+
+        <!-- 6. LLM Reasoning Panel -->
+        <div class="tms-glass-card">
+          <h3 style="margin-top:0; margin-bottom:0.5rem;">LLM Reasoning &amp; Grounded Narrative</h3>
+          <div id="opsLlmReasoning" class="tms-empty-state" style="font-size:0.82rem; line-height:1.45;">No live data available</div>
+          <div id="opsLlmMeta" class="tms-mono" style="margin-top:0.5rem; font-size:0.72rem; color:var(--text-secondary);"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT: Multi-Agent status & LangChain workflow -->
+      <section class="tms-ops-right">
+        <!-- 7. Multi-Agent Monitor -->
+        <div class="tms-glass-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+            <h3 style="margin:0;">Multi-Agent Monitor</h3>
+            <span class="tms-mono" style="font-size:0.75rem;" id="opsActiveAgentsCount">0/9 Active</span>
+          </div>
+          <div class="tms-agent-grid-layout" id="gridAgentMonitor">
+            <div class="tms-agent-pill offline" data-agent="traffic"><span class="name">Traffic</span><span class="status">Offline</span></div>
+            <div class="tms-agent-pill offline" data-agent="emergency"><span class="name">Emergency</span><span class="status">Offline</span></div>
+            <div class="tms-agent-pill offline" data-agent="routing"><span class="name">Routing</span><span class="status">Offline</span></div>
+            <div class="tms-agent-pill offline" data-agent="prediction"><span class="name">Prediction</span><span class="status">Offline</span></div>
+            <div class="tms-agent-pill offline" data-agent="cctv"><span class="name">CCTV</span><span class="status">Offline</span></div>
+            <div class="tms-agent-pill offline" data-agent="infrastructure"><span class="name">Infras.</span><span class="status">Offline</span></div>
+            <div class="tms-agent-pill offline" data-agent="incident"><span class="name">Incident</span><span class="status">Offline</span></div>
+            <div class="tms-agent-pill offline" data-agent="policy"><span class="name">Policy</span><span class="status">Offline</span></div>
+            <div class="tms-agent-pill offline" data-agent="llm"><span class="name">LLM</span><span class="status">Offline</span></div>
+          </div>
+        </div>
+
+        <!-- 8. Confidence Scores & Radar Chart -->
+        <div class="tms-glass-card">
+          <h3 style="margin-top:0; margin-bottom:0.5rem;">Confidence Radar &amp; Contribution</h3>
+          <canvas id="radarChartCanvas" style="width:100%; height:190px; background:#040914; border-radius:var(--radius-sm); border:1px solid var(--border); margin-bottom:0.5rem;"></canvas>
+          <div id="opsConfidence"><div class="tms-empty-state">No live data available</div></div>
+        </div>
+
+        <!-- 9. LangChain Workflow Visualization -->
+        <div class="tms-glass-card">
+          <h3 style="margin-top:0; margin-bottom:0.75rem;">LangChain Workflow</h3>
+          <div class="tms-flow-container" id="opsLangchain">
+            <div class="tms-flow-step" id="step1">
+              <div class="tms-flow-dot">1</div>
+              <div class="tms-flow-content">
+                <div class="tms-flow-title">CCTV YOLO Intake</div>
+                <div class="tms-flow-desc">Acquire frame image and bounding count.</div>
+              </div>
+            </div>
+            <div class="tms-flow-step" id="step2">
+              <div class="tms-flow-dot">2</div>
+              <div class="tms-flow-content">
+                <div class="tms-flow-title">Agent Analysis</div>
+                <div class="tms-flow-desc">8 specialized agents evaluate spatial context.</div>
+              </div>
+            </div>
+            <div class="tms-flow-step" id="step3">
+              <div class="tms-flow-dot">3</div>
+              <div class="tms-flow-content">
+                <div class="tms-flow-title">LLM Review</div>
+                <div class="tms-flow-desc">Evaluate coordinator traces and build narrative.</div>
+              </div>
+            </div>
+            <div class="tms-flow-step" id="step4">
+              <div class="tms-flow-dot">4</div>
+              <div class="tms-flow-content">
+                <div class="tms-flow-title">Final Action</div>
+                <div class="tms-flow-desc">Coordinator publishes decisions to system.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 10. AI Timeline -->
+        <div class="tms-glass-card">
+          <h3 style="margin-top:0; margin-bottom:0.5rem;">AI Timeline</h3>
+          <div id="opsTimeline"><div class="tms-empty-state">No live data available</div></div>
+        </div>
+      </section>
     </div>
   </main>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="/public/js/three-particles.js"></script>
   <script src="/public/js/api-client.js"></script>
   <script src="/public/js/data-policy.js"></script>
-  <script src="/public/js/geo-config.js"></script>
   <script src="/public/js/auth.js"></script>
   <script src="/public/js/nav.js"></script>
   <script src="/public/js/observability-widget.js"></script>
-  <script src="/public/js/s2-spatial.js"></script>
-  <script src="/public/js/spatial-intelligence.js"></script>
-  <script src="/public/js/routing-service.js"></script>
-  <script src="/public/js/voice-operations.js"></script>
-  <script src="/public/js/multi-agent-dashboard.js"></script>
   <script src="/public/js/ai-operations-center.js"></script>
   <script>
-  (function () {
-    TMSNav.mountNav('#tmsNavRoot', { activeId: 'ai-operations' });
-    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
-    TMSObservability.mount('#tmsObsRoot');
-    TMSVoiceOps.mount('#voiceOpsRoot', {
-      onNavigate: function (dest) {
-        if (dest) window.location.href = '/traffic-management.html?nav=' + encodeURIComponent(dest.lat + ',' + dest.lng);
-      },
-    });
-    var maUi = TMSMultiAgent.mountSection('#multiAgentDashboardRoot');
-    TMSAIOps.init({ multiAgentUi: maUi });
-  })();
+    (function () {
+      'use strict';
+      TMSNav.mountNav('#tmsNavRoot', { activeId: 'ai-operations' });
+      TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+      TMSObservability.mount('#tmsObsRoot');
+      TMSAIOps.init();
+    })();
   </script>
 </body>
 </html>

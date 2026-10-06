@@ -114,8 +114,8 @@
     var zoom = center && center.source === 'cameras' ? 13 : 2;
 
     this.map = L.map(mapEl, { zoomControl: true }).setView([lat, lng], zoom);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
       maxZoom: 19,
     }).addTo(this.map);
 
@@ -386,6 +386,7 @@
   };
 
   DigitalTwin.prototype._renderNearbyPanel = function () {
+    var self = this;
     var el = document.getElementById('nearbyIntelPanel');
     if (!el || !global.TMSSpatial) return;
     TMSSpatial.acquireGps({ timeout: 6000 }).catch(function () {
@@ -403,8 +404,15 @@
       var rows = [];
       function row(label, item, type) {
         if (!item) return;
-        rows.push('<button type="button" class="tms-nearby-row" data-type="' + type + '" data-lat="' + item.lat + '" data-lng="' + item.lng + '" data-id="' + escapeHtml(item.id || '') + '">' +
-          '<span>' + escapeHtml(label) + '</span><span class="tms-mono">' + formatDist(item.distanceKm) + '</span></button>');
+        var displayId = 'twin-nearby-item-' + (item.id || Math.random());
+        if (global.TMSApi && TMSApi.getPlaceName) {
+          TMSApi.getPlaceName(item.lat, item.lng).then(function (name) {
+            var btnEl = document.getElementById(displayId);
+            if (btnEl) btnEl.querySelector('.place-name').textContent = name;
+          });
+        }
+        rows.push('<button type="button" class="tms-nearby-row" id="' + displayId + '" data-type="' + type + '" data-lat="' + item.lat + '" data-lng="' + item.lng + '" data-id="' + escapeHtml(item.id || '') + '">' +
+          '<span>' + escapeHtml(label) + ' (<span class="place-name">Resolving...</span>)</span><span class="tms-mono">' + formatDist(item.distanceKm) + '</span></button>');
       }
       row('Nearest camera', intel.nearestCamera, 'camera');
       row('Nearest congestion', intel.nearestCongestion, 'congestion');
@@ -506,23 +514,27 @@
     this.voiceHighlightGroup.clearLayers();
     var colors = { camera: '#2563EB', congestion: '#F59E0B', emergency: '#EF4444', junction: '#10B981', gps: '#8B5CF6' };
     var color = colors[entity.type] || '#2563EB';
-    var ring = L.circleMarker([entity.lat, entity.lng], {
-      radius: 18,
-      color: color,
-      weight: 3,
-      fillColor: color,
-      fillOpacity: 0.15,
-    });
-    ring.bindTooltip(entity.label || entity.type || 'Selected', { permanent: true, direction: 'top', className: 'tms-voice-tooltip' });
-    this.voiceHighlightGroup.addLayer(ring);
-    var pulse = L.circleMarker([entity.lat, entity.lng], {
-      radius: 10,
-      color: '#fff',
-      weight: 2,
-      fillColor: color,
-      fillOpacity: 0.95,
-    });
-    this.voiceHighlightGroup.addLayer(pulse);
+    if (entity.type === 'gps') {
+      var pulseIcon = L.divIcon({
+        className: 'tms-gps-pulse-marker',
+        html: '',
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
+      });
+      var m = L.marker([entity.lat, entity.lng], { icon: pulseIcon });
+      m.bindTooltip(entity.label || 'Your Location', { permanent: true, direction: 'top', className: 'tms-voice-tooltip' });
+      this.voiceHighlightGroup.addLayer(m);
+    } else {
+      var ring = L.circleMarker([entity.lat, entity.lng], {
+        radius: 18,
+        color: color,
+        weight: 3,
+        fillColor: color,
+        fillOpacity: 0.15,
+      });
+      ring.bindTooltip(entity.label || entity.type || 'Selected', { permanent: true, direction: 'top', className: 'tms-voice-tooltip' });
+      this.voiceHighlightGroup.addLayer(ring);
+    }
   };
 
   DigitalTwin.prototype.clearVoiceHighlight = function () {
@@ -566,13 +578,18 @@
       : 'No live data available';
 
     var s2Promise = TMSS2.latLngToCellId(cam.lat, cam.lng, TMSS2.DEFAULT_LEVEL).catch(function () { return null; });
+    var placePromise = (global.TMSApi && TMSApi.getPlaceName) ? TMSApi.getPlaceName(cam.lat, cam.lng) : Promise.resolve(null);
 
-    s2Promise.then(function (cellId) {
+    Promise.all([s2Promise, placePromise]).then(function (results) {
+      var cellId = results[0];
+      var placeName = results[1];
+
       el.innerHTML =
         '<h4>' + escapeHtml(cam.name || cam.id) + '</h4>' +
         '<div class="tms-detail-row"><span>Status</span><span class="tms-badge ' +
           (health === 'online' ? 'tms-badge--success' : health === 'offline' ? 'tms-badge--live' : '') + '">' +
           (health === 'online' ? 'Online' : health === 'offline' ? 'Offline' : 'Unknown') + '</span></div>' +
+        (placeName ? '<div class="tms-detail-row"><span>Location</span><span>' + escapeHtml(placeName) + '</span></div>' : '') +
         '<div class="tms-detail-row"><span>Coordinates</span><span class="tms-mono">' + Number(cam.lat).toFixed(5) + ', ' + Number(cam.lng).toFixed(5) + '</span></div>' +
         '<div class="tms-detail-row"><span>S2 Cell</span><span class="tms-mono">' + (cellId ? escapeHtml(cellId) : 'No live data available') + '</span></div>' +
         '<div class="tms-detail-row"><span>Detection</span><span>' + escapeHtml(yoloSummary) + '</span></div>' +
@@ -603,6 +620,11 @@
       TMSData.renderHtmlOrEmpty(document.getElementById('aiNarrative'), '');
     }
 
+    var summary = combined.summary || {};
+    var summaryItems = [];
+    if (summary.avgCongestion != null) summaryItems.push('Avg congestion: ' + Math.round((summary.avgCongestion || 0) * 100) + '%');
+    if (summary.priorityCount != null) summaryItems.push('Priority vehicles: ' + summary.priorityCount);
+    if (summary.openLanes != null) summaryItems.push('Open lanes: ' + summary.openLanes);
     var coordinated = combined.multiAgent && combined.multiAgent.recommendations;
     if (coordinated && coordinated.length) {
       TMSData.renderList(document.getElementById('aiDecisions'), coordinated.slice(0, 6), function (r) {
@@ -618,9 +640,14 @@
       });
     }
 
-    TMSData.renderList(document.getElementById('aiForecasts'), combined.predictiveWarnings || [], function (w) {
-      return '<div class="tms-intel-item tms-intel-item--warn">' + escapeHtml(w.warning || w.name || 'Forecast') + '</div>';
+    var forecastHtml = [];
+    if (summaryItems.length) {
+      forecastHtml.push('<div class="tms-intel-item" style="padding-bottom:0.35rem; border-bottom:1px solid var(--border);">' + escapeHtml(summaryItems.join(' · ')) + '</div>');
+    }
+    (combined.predictiveWarnings || []).forEach(function (w) {
+      forecastHtml.push('<div class="tms-intel-item tms-intel-item--warn">' + escapeHtml(w.warning || w.name || 'Forecast') + '</div>');
     });
+    TMSData.renderHtmlOrEmpty(document.getElementById('aiForecasts'), forecastHtml.join(''));
 
     var emerg = combined.priorityVehicles || [];
     TMSData.renderList(document.getElementById('aiEmergency'), emerg, function (v) {
@@ -740,6 +767,22 @@
     Object.keys(DEFAULT_LAYERS).forEach(function (id) {
       if (self.layerEnabled[id]) self._renderLayer(id);
     });
+
+    // Toggle logic for floating layers panel
+    var btnToggle = document.getElementById('btnLayerTogglePanel');
+    var configPanel = document.getElementById('layerConfigPanel');
+    if (btnToggle && configPanel) {
+      btnToggle.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var show = configPanel.style.display === 'none' || !configPanel.style.display;
+        configPanel.style.display = show ? 'block' : 'none';
+      });
+      document.addEventListener('click', function (e) {
+        if (!configPanel.contains(e.target) && e.target !== btnToggle) {
+          configPanel.style.display = 'none';
+        }
+      });
+    }
   };
 
   DigitalTwin.prototype._bindTimeline = function () {

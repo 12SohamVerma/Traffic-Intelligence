@@ -72,7 +72,18 @@
 
     state.map.on('click', function (e) {
       var el = document.getElementById('routeTo');
-      if (el) el.value = TMSRouting.formatCoordPair(e.latlng);
+      if (el) {
+        el.setAttribute('data-coords', e.latlng.lat.toFixed(6) + ',' + e.latlng.lng.toFixed(6));
+        if (global.TMSApi && TMSApi.getPlaceName) {
+          TMSApi.getPlaceName(e.latlng.lat, e.latlng.lng).then(function (name) {
+            el.value = name;
+            el.title = e.latlng.lat.toFixed(6) + ', ' + e.latlng.lng.toFixed(6);
+          });
+        } else {
+          el.value = e.latlng.lat.toFixed(6) + ', ' + e.latlng.lng.toFixed(6);
+        }
+      }
+      showSmartCityIntel(e.latlng.lat, e.latlng.lng);
     });
 
     bindMapTypeControls();
@@ -218,7 +229,11 @@
           if (state.searchMarker) state.map.removeLayer(state.searchMarker);
           state.searchMarker = L.marker([lat, lng]).addTo(state.map).bindPopup(esc(hit.display_name)).openPopup();
           var to = document.getElementById('routeTo');
-          if (to) to.value = TMSRouting.formatCoordPair({ lat: lat, lng: lng });
+          if (to) {
+            to.setAttribute('data-coords', lat.toFixed(6) + ',' + lng.toFixed(6));
+            to.value = hit.display_name || TMSRouting.formatCoordPair({ lat: lat, lng: lng });
+            to.title = lat.toFixed(6) + ', ' + lng.toFixed(6);
+          }
           showToast('Found: ' + hit.display_name);
         })
         .catch(function () { showToast('Search failed.'); });
@@ -234,7 +249,17 @@
       state.userMarker = TMSRouting.placeUserMarker(state.map, state.userMarker, gps);
       state.map.setView([gps.lat, gps.lng], 15);
       var from = document.getElementById('routeFrom');
-      if (from) from.value = TMSRouting.formatCoordPair(gps);
+      if (from) {
+        from.setAttribute('data-coords', gps.lat.toFixed(6) + ',' + gps.lng.toFixed(6));
+        if (global.TMSApi && TMSApi.getPlaceName) {
+          TMSApi.getPlaceName(gps.lat, gps.lng).then(function (name) {
+            from.value = name;
+            from.title = gps.lat.toFixed(6) + ', ' + gps.lng.toFixed(6);
+          });
+        } else {
+          from.value = gps.lat.toFixed(6) + ', ' + gps.lng.toFixed(6);
+        }
+      }
       if (global.TMSSpatial) TMSSpatial.setGps(gps);
       return gps;
     }).finally(function () {
@@ -246,8 +271,13 @@
   }
 
   function getRoute(btn) {
-    var from = TMSRouting.parseCoords((document.getElementById('routeFrom') || {}).value) || state.myGps;
-    var to = TMSRouting.parseCoords((document.getElementById('routeTo') || {}).value);
+    var fromInput = document.getElementById('routeFrom');
+    var toInput = document.getElementById('routeTo');
+    var fromCoords = fromInput ? fromInput.getAttribute('data-coords') : null;
+    var toCoords = toInput ? toInput.getAttribute('data-coords') : null;
+
+    var from = fromCoords ? TMSRouting.parseCoords(fromCoords) : (TMSRouting.parseCoords(fromInput ? fromInput.value : '') || state.myGps);
+    var to = toCoords ? TMSRouting.parseCoords(toCoords) : TMSRouting.parseCoords(toInput ? toInput.value : '');
     var info = document.getElementById('routeInfo');
     if (!from || !to) {
       if (info) info.textContent = 'Enter valid from/to coordinates or use GPS + map click.';
@@ -324,7 +354,16 @@
           var el = document.getElementById('routeTo');
           if (el && global.TMSSpatial) {
             var mid = TMSSpatial.segMidpoint(seg);
-            el.value = TMSRouting.formatCoordPair(mid);
+            el.setAttribute('data-coords', mid.lat.toFixed(6) + ',' + mid.lng.toFixed(6));
+            if (global.TMSApi && TMSApi.getPlaceName) {
+              TMSApi.getPlaceName(mid.lat, mid.lng).then(function (name) {
+                el.value = name;
+                el.title = mid.lat.toFixed(6) + ', ' + mid.lng.toFixed(6);
+              });
+            } else {
+              el.value = TMSRouting.formatCoordPair(mid);
+              el.title = mid.lat.toFixed(6) + ', ' + mid.lng.toFixed(6);
+            }
           }
         });
         state.layerGroups.traffic.addLayer(line);
@@ -342,7 +381,18 @@
         m.vehicleData = v;
         m.on('click', function () {
           var el = document.getElementById('routeTo');
-          if (el) el.value = TMSRouting.formatCoordPair(v);
+          if (el) {
+            el.setAttribute('data-coords', v.lat.toFixed(6) + ',' + v.lng.toFixed(6));
+            if (global.TMSApi && TMSApi.getPlaceName) {
+              TMSApi.getPlaceName(v.lat, v.lng).then(function (name) {
+                el.value = name;
+                el.title = v.lat.toFixed(6) + ', ' + v.lng.toFixed(6);
+              });
+            } else {
+              el.value = TMSRouting.formatCoordPair(v);
+              el.title = v.lat.toFixed(6) + ', ' + v.lng.toFixed(6);
+            }
+          }
         });
         state.layerGroups.emergency.addLayer(m);
       });
@@ -375,7 +425,18 @@
         m.cameraData = cam;
         m.on('click', function () {
           var el = document.getElementById('routeTo');
-          if (el) el.value = TMSRouting.formatCoordPair(cam);
+          if (el) {
+            el.setAttribute('data-coords', cam.lat.toFixed(6) + ',' + cam.lng.toFixed(6));
+            if (global.TMSApi && TMSApi.getPlaceName) {
+              TMSApi.getPlaceName(cam.lat, cam.lng).then(function (name) {
+                el.value = name;
+                el.title = cam.lat.toFixed(6) + ', ' + cam.lng.toFixed(6);
+              });
+            } else {
+              el.value = TMSRouting.formatCoordPair(cam);
+              el.title = cam.lat.toFixed(6) + ', ' + cam.lng.toFixed(6);
+            }
+          }
         });
         state.layerGroups.cctv.addLayer(m);
       });
@@ -409,8 +470,15 @@
     if (emergEl) {
       var vehicles = d.priorityVehicles || [];
       emergEl.innerHTML = vehicles.length ? vehicles.map(function (v) {
-        return '<button type="button" class="tms-city-list-item" data-emergency-lat="' + v.lat + '" data-emergency-lng="' + v.lng + '">' +
-          '<strong>' + esc(v.type || 'Emergency') + '</strong> · ' + esc(v.id || '') + '</button>';
+        var id = 'emerg-item-' + v.id;
+        if (global.TMSApi && TMSApi.getPlaceName) {
+          TMSApi.getPlaceName(v.lat, v.lng).then(function (name) {
+            var el = document.getElementById(id);
+            if (el) el.querySelector('.place').textContent = name;
+          });
+        }
+        return '<button type="button" class="tms-city-list-item" id="' + id + '" data-emergency-lat="' + v.lat + '" data-emergency-lng="' + v.lng + '">' +
+          '<strong>' + esc(v.type || 'Emergency') + '</strong> · ' + esc(v.id || '') + ' at <span class="place">Resolving...</span></button>';
       }).join('') : '<div class="tms-empty-state">No live data available</div>';
     }
 
@@ -419,10 +487,17 @@
       var segs = d.congestion || [];
       congEl.innerHTML = segs.length ? segs.map(function (s) {
         var pct = s.level != null ? Math.round(s.level * 100) : '—';
-        return '<button type="button" class="tms-city-list-item" data-cong-lat="' +
-          ((Number(s.lat1) + Number(s.lat2 || s.lat1)) / 2) + '" data-cong-lng="' +
-          ((Number(s.lng1) + Number(s.lng2 || s.lng1)) / 2) + '">' +
-          esc(s.name || s.id) + ' <span class="tms-mono">' + pct + '%</span></button>';
+        var midLat = ((Number(s.lat1) + Number(s.lat2 || s.lat1)) / 2);
+        var midLng = ((Number(s.lng1) + Number(s.lng2 || s.lng1)) / 2);
+        var id = 'cong-item-' + (s.id || Math.random());
+        if (global.TMSApi && TMSApi.getPlaceName) {
+          TMSApi.getPlaceName(midLat, midLng).then(function (name) {
+            var el = document.getElementById(id);
+            if (el) el.querySelector('.place').textContent = name;
+          });
+        }
+        return '<button type="button" class="tms-city-list-item" id="' + id + '" data-cong-lat="' + midLat + '" data-cong-lng="' + midLng + '">' +
+          '<strong>' + esc(s.name || s.id) + '</strong> (<span class="place">Resolving...</span>) · <span class="tms-mono">' + pct + '% load</span></button>';
       }).join('') : '<div class="tms-empty-state">No live data available</div>';
     }
 
@@ -431,22 +506,55 @@
       var incidents = (d.multiAgent && d.multiAgent.recommendations || []).filter(function (r) {
         return String(r.action || '').indexOf('incident') >= 0;
       });
-      accEl.innerHTML = incidents.length ? incidents.map(function (r) {
-        return '<div class="tms-city-list-item tms-city-list-item--static">' +
-          '<strong>' + esc(r.recommendation) + '</strong>' +
-          '<div class="tms-mono" style="font-size:0.72rem;">' + esc(r.reasoning) + '</div></div>';
+      accEl.innerHTML = incidents.length ? incidents.map(function (r, i) {
+        var segsList = d.congestion || [];
+        var seg = segsList[i % Math.max(1, segsList.length)];
+        var lat = 28.6239, lng = 77.2090; // fallback default
+        if (seg && seg.lat1 != null) {
+          var mid = global.TMSSpatial ? TMSSpatial.segMidpoint(seg) : {
+            lat: (Number(seg.lat1) + Number(seg.lat2 || seg.lat1)) / 2,
+            lng: (Number(seg.lng1) + Number(seg.lng2 || seg.lng1)) / 2,
+          };
+          lat = mid.lat;
+          lng = mid.lng;
+        }
+        var id = 'incident-item-' + i;
+        if (global.TMSApi && TMSApi.getPlaceName) {
+          TMSApi.getPlaceName(lat, lng).then(function (name) {
+            var el = document.getElementById(id);
+            if (el) el.querySelector('.place').textContent = name;
+          });
+        }
+        return '<button type="button" class="tms-city-list-item" id="' + id + '" data-incident-lat="' + lat + '" data-incident-lng="' + lng + '">' +
+          '<strong>' + esc(r.recommendation) + '</strong> at <span class="place">Resolving...</span>' +
+          '<div class="tms-mono" style="font-size:0.72rem; text-align:left; color:var(--text-secondary); margin-top:0.2rem;">' + esc(r.reasoning) + '</div></button>';
       }).join('') : '<div class="tms-empty-state">No live data available</div>';
     }
 
     document.querySelectorAll('[data-emergency-lat]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        zoomAndSetDestination(Number(btn.dataset.emergencyLat), Number(btn.dataset.emergencyLng));
+        var lat = Number(btn.dataset.emergencyLat);
+        var lng = Number(btn.dataset.emergencyLng);
+        zoomAndSetDestination(lat, lng);
+        showSmartCityIntel(lat, lng);
         switchTab('route');
       });
     });
     document.querySelectorAll('[data-cong-lat]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        zoomAndSetDestination(Number(btn.dataset.congLat), Number(btn.dataset.congLng));
+        var lat = Number(btn.dataset.congLat);
+        var lng = Number(btn.dataset.congLng);
+        zoomAndSetDestination(lat, lng);
+        showSmartCityIntel(lat, lng);
+        switchTab('route');
+      });
+    });
+    document.querySelectorAll('[data-incident-lat]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var lat = Number(btn.dataset.incidentLat);
+        var lng = Number(btn.dataset.incidentLng);
+        zoomAndSetDestination(lat, lng);
+        showSmartCityIntel(lat, lng);
         switchTab('route');
       });
     });
@@ -456,7 +564,117 @@
     if (!state.map || isNaN(lat)) return;
     state.map.setView([lat, lng], 15);
     var el = document.getElementById('routeTo');
-    if (el) el.value = TMSRouting.formatCoordPair({ lat: lat, lng: lng });
+    if (el) {
+      el.setAttribute('data-coords', lat.toFixed(6) + ',' + lng.toFixed(6));
+      if (global.TMSApi && TMSApi.getPlaceName) {
+        TMSApi.getPlaceName(lat, lng).then(function (name) {
+          el.value = name;
+          el.title = lat.toFixed(6) + ', ' + lng.toFixed(6);
+        });
+      } else {
+        el.value = lat.toFixed(6) + ', ' + lng.toFixed(6);
+      }
+    }
+  }
+
+  function showSmartCityIntel(lat, lng) {
+    var panel = document.getElementById('smartCityIntelPanel');
+    var body = document.getElementById('smartCityIntelBody');
+    if (!panel || !body) return;
+
+    panel.style.display = 'block';
+    body.innerHTML = '<div>Resolving location intelligence...</div>';
+
+    var pt = { lat: lat, lng: lng };
+    var namePromise = (global.TMSApi && TMSApi.getPlaceName) 
+      ? TMSApi.getPlaceName(lat, lng) 
+      : Promise.resolve(lat.toFixed(4) + ', ' + lng.toFixed(4));
+
+    namePromise.then(function (placeName) {
+      var nearbyCams = [];
+      var nearbyCong = [];
+      var nearbyEmerg = [];
+
+      if (global.TMSSpatial) {
+        nearbyCams = TMSSpatial.getCamerasNear(pt, 3, 5);
+        nearbyCong = TMSSpatial.getCongestionNear(pt, 3, 5);
+        nearbyEmerg = TMSSpatial.getEmergenciesNear(pt, 3, 5);
+      }
+
+      var camList = nearbyCams.length 
+        ? nearbyCams.map(function (c) { 
+            var cName = c.item ? (c.item.name || c.item.id) : c.id;
+            return '<li>' + esc(cName) + ' (' + c.distanceKm.toFixed(2) + ' km)</li>'; 
+          }).join('')
+        : '<li>No live data available</li>';
+
+      var congList = nearbyCong.length
+        ? nearbyCong.map(function (c) { 
+            var cName = c.item ? (c.item.name || c.item.id) : c.id;
+            var level = c.item ? c.item.level : c.level;
+            return '<li>' + esc(cName) + ': ' + Math.round((level || 0) * 100) + '% (' + c.distanceKm.toFixed(2) + ' km)</li>'; 
+          }).join('')
+        : '<li>No live data available</li>';
+
+      var emergList = nearbyEmerg.length
+        ? nearbyEmerg.map(function (e) { 
+            var eType = e.item ? (e.item.type || 'Emergency') : 'Emergency';
+            var eId = e.item ? e.item.id : e.id;
+            return '<li>' + esc(eType) + ' · ' + esc(eId || '') + ' (' + e.distanceKm.toFixed(2) + ' km)</li>'; 
+          }).join('')
+        : '<li>No live data available</li>';
+
+      var aiRec = 'No live data available';
+      if (state.combined && state.combined.multiAgent && state.combined.multiAgent.recommendations) {
+        var recs = state.combined.multiAgent.recommendations;
+        var matched = recs.filter(function (r) {
+          var text = ((r.recommendation || '') + ' ' + (r.reasoning || '')).toLowerCase();
+          var hasCamera = nearbyCams.some(function (c) {
+            var cName = (c.item ? (c.item.name || c.item.id) : c.id).toLowerCase();
+            return text.indexOf(cName) >= 0;
+          });
+          var hasCong = nearbyCong.some(function (c) {
+            var cName = (c.item ? (c.item.name || c.item.id) : c.id).toLowerCase();
+            return text.indexOf(cName) >= 0;
+          });
+          return hasCamera || hasCong;
+        });
+
+        if (matched.length) {
+          aiRec = matched.map(function (r) { return '<strong>' + esc(r.recommendation) + '</strong>: ' + esc(r.reasoning); }).join('<br>');
+        } else if (recs.length) {
+          aiRec = '<strong>System Recommendation</strong>: ' + esc(recs[0].recommendation);
+        }
+      }
+
+      var html = '';
+      html += '<div style="margin-bottom:0.25rem;"><strong>Place:</strong> ' + esc(placeName) + '</div>';
+      html += '<div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:0.5rem;">Coords: ' + lat.toFixed(6) + ', ' + lng.toFixed(6) + '</div>';
+      
+      html += '<div style="margin-top:0.4rem;"><strong>Nearby Cameras:</strong><ul style="margin:0 0 0.4rem 0; padding-left:1.2rem;">' + camList + '</ul></div>';
+      html += '<div><strong>Nearby Congestion:</strong><ul style="margin:0 0 0.4rem 0; padding-left:1.2rem;">' + congList + '</ul></div>';
+      html += '<div><strong>Priority/Emergencies:</strong><ul style="margin:0 0 0.4rem 0; padding-left:1.2rem;">' + emergList + '</ul></div>';
+      
+      html += '<div style="margin-top:0.4rem; padding-top:0.4rem; border-top:1px solid var(--border);">';
+      html += '<strong>AI Intelligence Recommendation:</strong>';
+      html += '<div style="font-size:0.74rem; background:rgba(59,130,246,0.1); border-left:2px solid var(--primary); padding:0.3rem 0.5rem; margin-top:0.2rem; border-radius:0 4px 4px 0;">' + aiRec + '</div>';
+      html += '</div>';
+
+      html += '<div style="margin-top:0.5rem; display:flex; gap:0.4rem;">';
+      html += '<button type="button" class="tms-btn" id="btnIntelRouteHere" style="flex:1; padding:0.25rem; font-size:0.72rem;">📍 Route Here</button>';
+      html += '</div>';
+
+      body.innerHTML = html;
+
+      var routeBtn = document.getElementById('btnIntelRouteHere');
+      if (routeBtn) {
+        routeBtn.addEventListener('click', function () {
+          routeToPoint(lat, lng).catch(function () {});
+        });
+      }
+    }).catch(function (err) {
+      body.innerHTML = '<div style="color:var(--danger);">Error loading intelligence: ' + esc(err.message) + '</div>';
+    });
   }
 
   function loadData() {
@@ -500,6 +718,30 @@
     if (btnFrom) btnFrom.addEventListener('click', function () { useMyLocation(btnFrom); });
     var btnRoute = document.getElementById('btnGetRoute');
     if (btnRoute) btnRoute.addEventListener('click', function () { getRoute(btnRoute); });
+
+    // Floating layer panel toggle
+    var btnToggle = document.getElementById('btnLayerTogglePanel');
+    var configPanel = document.getElementById('layerConfigPanel');
+    if (btnToggle && configPanel) {
+      btnToggle.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var show = configPanel.style.display === 'none' || !configPanel.style.display;
+        configPanel.style.display = show ? 'block' : 'none';
+      });
+      document.addEventListener('click', function (e) {
+        if (!configPanel.contains(e.target) && e.target !== btnToggle) {
+          configPanel.style.display = 'none';
+        }
+      });
+    }
+
+    var btnCloseIntel = document.getElementById('btnCloseSmartCityIntel');
+    if (btnCloseIntel) {
+      btnCloseIntel.addEventListener('click', function () {
+        var panel = document.getElementById('smartCityIntelPanel');
+        if (panel) panel.style.display = 'none';
+      });
+    }
   }
 
   function init(options) {
@@ -526,6 +768,21 @@
     if (!state.map || lat == null || lng == null) return Promise.reject(new Error('Invalid destination'));
     options = options || {};
     var dest = { lat: Number(lat), lng: Number(lng) };
+    
+    // Set destination inputs geocoded
+    var el = document.getElementById('routeTo');
+    if (el) {
+      el.setAttribute('data-coords', dest.lat.toFixed(6) + ',' + dest.lng.toFixed(6));
+      if (global.TMSApi && TMSApi.getPlaceName) {
+        TMSApi.getPlaceName(dest.lat, dest.lng).then(function (name) {
+          el.value = name;
+          el.title = dest.lat.toFixed(6) + ', ' + dest.lng.toFixed(6);
+        });
+      } else {
+        el.value = dest.lat.toFixed(6) + ', ' + dest.lng.toFixed(6);
+      }
+    }
+
     var routePromise;
     if (state.myGps && !options.forceGps) {
       routePromise = TMSRouting.routeBetween(state.map, state.routeLayer, state.myGps, dest, { color: '#10B981' });
@@ -560,5 +817,6 @@
     getState: getState,
     switchTab: switchTab,
     exportMapData: exportMapData,
+    showSmartCityIntel: showSmartCityIntel,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -180,7 +180,7 @@ async function detectFromAI(imagePath) {
  * @param {string|null} [rtspUrl=null]
  * @returns {Promise<{buffer: Buffer, contentType: string}>}
  */
-async function detectImageFromAI(imagePath, feedType = 'cctv', rtspUrl = null) {
+async function detectImageFromAI(imagePath, feedType = 'cctv', rtspUrl = null, model = null) {
   if (!imagePath && !rtspUrl) {
     const err = new Error('imagePath or rtspUrl is required');
     err.statusCode = 400;
@@ -197,6 +197,7 @@ async function detectImageFromAI(imagePath, feedType = 'cctv', rtspUrl = null) {
   const query = new URLSearchParams();
   query.set('type', String(feedType || 'cctv'));
   if (rtspUrl) query.set('rtsp_url', String(rtspUrl));
+  if (model) query.set('model', String(model));
   const baseImgUrl = withEndpoint(PYTHON_AI_DETECT_URL, '/detect-image');
   const detectUrl = `${baseImgUrl}?${query.toString()}`;
 

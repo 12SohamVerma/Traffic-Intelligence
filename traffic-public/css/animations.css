@@ -1,103 +1,129 @@
 /**
- * Traffic Management Platform — Animations (Phase 1)
+ * Traffic AI Platform — Animations (Phase 10 — Command Center)
+ * Premium micro-animations for immersive UX
  */
 
-/* Page enter */
+/* ==========================================
+   PAGE ENTER ANIMATIONS
+   ========================================== */
 @keyframes tms-fade-in {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes tms-fade-in-scale {
-  from { opacity: 0; transform: scale(0.97); }
+  from { opacity: 0; transform: scale(0.96); }
   to   { opacity: 1; transform: scale(1); }
 }
 
 @keyframes tms-slide-in-left {
-  from { opacity: 0; transform: translateX(-12px); }
+  from { opacity: 0; transform: translateX(-16px); }
   to   { opacity: 1; transform: translateX(0); }
 }
 
 @keyframes tms-slide-in-right {
-  from { opacity: 0; transform: translateX(12px); }
+  from { opacity: 0; transform: translateX(16px); }
   to   { opacity: 1; transform: translateX(0); }
 }
 
-.tms-animate-in {
-  animation: tms-fade-in 0.4s ease both;
+@keyframes tms-slide-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
-.tms-animate-in--delay-1 { animation-delay: 0.05s; }
-.tms-animate-in--delay-2 { animation-delay: 0.1s; }
-.tms-animate-in--delay-3 { animation-delay: 0.15s; }
-.tms-animate-in--delay-4 { animation-delay: 0.2s; }
+@keyframes tms-blur-in {
+  from { opacity: 0; filter: blur(8px); transform: scale(0.98); }
+  to   { opacity: 1; filter: blur(0); transform: scale(1); }
+}
+
+.tms-animate-in {
+  animation: tms-fade-in 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.tms-animate-in--delay-1 { animation-delay: 0.06s; }
+.tms-animate-in--delay-2 { animation-delay: 0.12s; }
+.tms-animate-in--delay-3 { animation-delay: 0.18s; }
+.tms-animate-in--delay-4 { animation-delay: 0.24s; }
+.tms-animate-in--delay-5 { animation-delay: 0.3s; }
+.tms-animate-in--delay-6 { animation-delay: 0.36s; }
 
 .tms-animate-scale {
-  animation: tms-fade-in-scale 0.35s ease both;
+  animation: tms-fade-in-scale 0.4s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-.tms-animate-left  { animation: tms-slide-in-left  0.4s ease both; }
-.tms-animate-right { animation: tms-slide-in-right 0.4s ease both; }
+.tms-animate-left  { animation: tms-slide-in-left  0.45s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.tms-animate-right { animation: tms-slide-in-right 0.45s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.tms-animate-up    { animation: tms-slide-up 0.5s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.tms-animate-blur  { animation: tms-blur-in 0.6s cubic-bezier(0.4, 0, 0.2, 1) both; }
 
-/* Card hover */
+/* ==========================================
+   CARD HOVER EFFECTS
+   ========================================== */
 .tms-card--hover-lift {
   transition: transform var(--transition), box-shadow var(--transition);
 }
 
 .tms-card--hover-lift:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px);
   box-shadow: var(--shadow-lg);
 }
 
-/* Skeleton loading */
+/* Glow effect on hover */
+.tms-card--hover-glow {
+  transition: all var(--transition);
+}
+
+.tms-card--hover-glow:hover {
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.3),
+    0 0 0 1px rgba(6, 182, 212, 0.25),
+    0 0 24px rgba(6, 182, 212, 0.08);
+}
+
+/* ==========================================
+   SKELETON LOADING
+   ========================================== */
 @keyframes tms-shimmer {
   0%   { background-position: -400px 0; }
   100% { background-position: 400px 0; }
 }
 
 .tms-skeleton {
-  background: linear-gradient(90deg, var(--bg-subtle) 25%, var(--border-light) 50%, var(--bg-subtle) 75%);
+  background: linear-gradient(
+    90deg,
+    rgba(22, 32, 51, 0.8) 25%,
+    rgba(59, 130, 246, 0.08) 50%,
+    rgba(22, 32, 51, 0.8) 75%
+  );
   background-size: 800px 100%;
-  animation: tms-shimmer 1.4s ease infinite;
+  animation: tms-shimmer 1.6s ease infinite;
   border-radius: var(--radius-sm);
 }
 
-.tms-skeleton--text {
-  height: 0.875rem;
-  margin-bottom: 0.5rem;
-}
+.tms-skeleton--text  { height: 0.85rem; margin-bottom: 0.5rem; }
+.tms-skeleton--title { height: 1.5rem; width: 60%; margin-bottom: 0.75rem; }
+.tms-skeleton--stat  { height: 2rem; width: 40%; }
+.tms-skeleton--block { height: 120px; width: 100%; }
 
-.tms-skeleton--title {
-  height: 1.5rem;
-  width: 60%;
-  margin-bottom: 0.75rem;
-}
-
-.tms-skeleton--stat {
-  height: 2rem;
-  width: 40%;
-}
-
-.tms-skeleton--block {
-  height: 120px;
-  width: 100%;
-}
-
-/* Counter animation helper class */
+/* ==========================================
+   COUNTER ANIMATION
+   ========================================== */
 .tms-counter {
   font-variant-numeric: tabular-nums;
   transition: color var(--transition-fast);
 }
 
-/* Notification toast */
+/* ==========================================
+   NOTIFICATION TOAST
+   ========================================== */
 @keyframes tms-toast-in {
-  from { opacity: 0; transform: translateY(-8px) scale(0.95); }
+  from { opacity: 0; transform: translateY(-10px) scale(0.94); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes tms-toast-out {
   from { opacity: 1; transform: translateY(0); }
-  to   { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 0; transform: translateY(-10px); }
 }
 
 .tms-toast {
@@ -106,50 +132,137 @@
   right: 1rem;
   z-index: 200;
   padding: 0.75rem 1rem;
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--glass-heavy);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
-  font-size: 0.875rem;
-  animation: tms-toast-in 0.3s ease both;
-  max-width: 360px;
+  font-size: 0.85rem;
+  animation: tms-toast-in 0.35s cubic-bezier(0.4, 0, 0.2, 1) both;
+  max-width: 380px;
 }
 
 .tms-toast--success { border-left: 3px solid var(--success); }
 .tms-toast--warning { border-left: 3px solid var(--warning); }
 .tms-toast--danger  { border-left: 3px solid var(--danger); }
+.tms-toast--exit    { animation: tms-toast-out 0.25s ease both; }
 
-.tms-toast--exit {
-  animation: tms-toast-out 0.25s ease both;
-}
-
-/* Spinner */
+/* ==========================================
+   SPINNER
+   ========================================== */
 @keyframes tms-spin {
   to { transform: rotate(360deg); }
 }
 
 .tms-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--border);
-  border-top-color: var(--primary);
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(6, 182, 212, 0.15);
+  border-top-color: var(--accent-cyan);
   border-radius: 50%;
   animation: tms-spin 0.7s linear infinite;
 }
 
-/* Reduced motion */
+/* ==========================================
+   BREATHING GLOW
+   ========================================== */
+@keyframes tms-breathe {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(6, 182, 212, 0.1);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(6, 182, 212, 0.25);
+  }
+}
+
+.tms-breathe {
+  animation: tms-breathe 3s ease-in-out infinite;
+}
+
+/* ==========================================
+   TYPING / STREAMING TEXT
+   ========================================== */
+@keyframes tms-blink-caret {
+  0%, 100% { border-color: var(--accent-cyan); }
+  50% { border-color: transparent; }
+}
+
+.tms-typing-cursor::after {
+  content: '';
+  display: inline-block;
+  width: 0;
+  border-right: 2px solid var(--accent-cyan);
+  height: 1em;
+  vertical-align: text-bottom;
+  margin-left: 2px;
+  animation: tms-blink-caret 0.8s step-end infinite;
+}
+
+/* ==========================================
+   RIPPLE EFFECT
+   ========================================== */
+@keyframes tms-ripple {
+  0% {
+    transform: scale(0);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+
+/* ==========================================
+   SLIDE PANEL TRANSITIONS
+   ========================================== */
+.tms-panel-enter {
+  animation: tms-slide-in-left 0.35s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.tms-panel-exit {
+  animation: tms-slide-out-left 0.25s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes tms-slide-out-left {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(-16px); }
+}
+
+/* ==========================================
+   PARTICLE FLOAT (decorative)
+   ========================================== */
+@keyframes tms-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.tms-float {
+  animation: tms-float 3s ease-in-out infinite;
+}
+
+/* ==========================================
+   REDUCED MOTION
+   ========================================== */
 @media (prefers-reduced-motion: reduce) {
   .tms-animate-in,
   .tms-animate-scale,
   .tms-animate-left,
   .tms-animate-right,
+  .tms-animate-up,
+  .tms-animate-blur,
   .tms-skeleton,
   .tms-spinner,
-  .tms-toast {
+  .tms-toast,
+  .tms-breathe,
+  .tms-float,
+  .tms-panel-enter,
+  .tms-panel-exit {
     animation: none !important;
   }
 
-  .tms-card--hover-lift:hover {
+  .tms-card--hover-lift:hover,
+  .tms-card--hover-glow:hover {
     transform: none;
   }
 }

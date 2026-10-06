@@ -16,8 +16,38 @@
     if (!grid) return;
     grid.innerHTML = (cameras || []).map(function (cam) {
       var feedId = 'cctv-feed-' + (parseInt(String(cam.id || '').replace(/[^0-9]/g, ''), 10) || 1);
-      return '<div class="cctv-card" data-camera-id="' + cam.id + '"><h4>' + cam.name + ' ' + (cam.angle || '') + '</h4><div class="feed"><span class="live-badge tms-badge tms-badge--live">LIVE</span><img id="' + feedId + '" alt="' + cam.name + '" style="width:100%; height:180px; object-fit:cover;" /></div></div>';
+      return '<div class="cctv-card tms-glass-card" data-camera-id="' + cam.id + '" style="margin-bottom: 1rem; position: relative;">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 0.5rem;">' +
+          '<h4 style="margin:0; font-size:0.9rem; font-weight:600; color:var(--text);">' + cam.name + ' ' + (cam.angle || '') + '</h4>' +
+          '<div class="tms-cam-badges" style="display:flex; gap:0.25rem;">' +
+            '<span class="tms-badge badge-status" style="font-size:0.65rem;">CHECKING</span>' +
+            '<span class="tms-badge badge-yolo" style="font-size:0.65rem; display:none;">YOLO ACTIVE</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="feed" style="position:relative; aspect-ratio:16/10; background:#0f172a; border-radius:var(--radius-sm); overflow:hidden; border:1px solid var(--border);">' +
+          '<span class="live-badge tms-badge tms-badge--live" style="position:absolute; top:8px; left:8px; z-index:5;">LIVE</span>' +
+          '<img id="' + feedId + '" alt="' + cam.name + '" style="width:100%; height:100%; object-fit:cover;" />' +
+        '</div>' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.5rem; font-size:0.7rem; color:var(--text-secondary);">' +
+          '<span class="tms-mono font-location" style="cursor:help;">' + cam.lat.toFixed(4) + ', ' + cam.lng.toFixed(4) + '</span>' +
+          '<span class="tms-mono font-time">Last frame: —</span>' +
+        '</div>' +
+      '</div>';
     }).join('');
+
+    (cameras || []).forEach(function (cam) {
+      var card = grid.querySelector('[data-camera-id="' + cam.id + '"]');
+      if (card) {
+        var locEl = card.querySelector('.font-location');
+        if (locEl && global.TMSApi && TMSApi.getPlaceName) {
+          TMSApi.getPlaceName(cam.lat, cam.lng).then(function (name) {
+            locEl.textContent = name.split(', ')[0] + ' (' + name.split(', ').slice(1,3).join(', ') + ')';
+            locEl.title = name + ' [' + cam.lat + ', ' + cam.lng + ']';
+          });
+        }
+      }
+    });
+
     loadCCTVFeed(API_BASE);
   }
 
@@ -27,7 +57,42 @@
       var src = base + '/detect-image?type=' + feedType + '&t=' + Date.now();
       (FEED_SLOT_MAP[feedType] || []).forEach(function (id) {
         var img = document.getElementById(id);
-        if (img) img.src = src;
+        if (img) {
+          img.onload = function () {
+            var card = img.closest('.cctv-card');
+            if (card) {
+              var statusBadge = card.querySelector('.badge-status');
+              if (statusBadge) {
+                statusBadge.textContent = 'ONLINE';
+                statusBadge.className = 'tms-badge tms-badge--success badge-status';
+              }
+              var yoloBadge = card.querySelector('.badge-yolo');
+              if (yoloBadge) {
+                yoloBadge.style.display = 'inline-flex';
+                yoloBadge.className = 'tms-badge tms-badge--primary badge-yolo';
+              }
+              var timeBadge = card.querySelector('.font-time');
+              if (timeBadge) {
+                timeBadge.textContent = 'Last frame: ' + new Date().toLocaleTimeString();
+              }
+            }
+          };
+          img.onerror = function () {
+            var card = img.closest('.cctv-card');
+            if (card) {
+              var statusBadge = card.querySelector('.badge-status');
+              if (statusBadge) {
+                statusBadge.textContent = 'OFFLINE';
+                statusBadge.className = 'tms-badge tms-badge--live badge-status';
+              }
+              var yoloBadge = card.querySelector('.badge-yolo');
+              if (yoloBadge) {
+                yoloBadge.style.display = 'none';
+              }
+            }
+          };
+          img.src = src;
+        }
       });
     });
   }
@@ -48,10 +113,24 @@
   function bindSocket(socket, handlers) {
     handlers = handlers || {};
     if (!socket) return;
+    
+    if (handlers.onCameras) socket.on('cameras', handlers.onCameras);
+    if (handlers.onAnimalAlert) socket.on('animal_alert', handlers.onAnimalAlert);
+    if (handlers.onCombinedFrame) socket.on('combined_frame', handlers.onCombinedFrame);
+
     socket.on('connect', function () {
-      if (handlers.onCameras) socket.on('cameras', handlers.onCameras);
-      if (handlers.onAnimalAlert) socket.on('animal_alert', handlers.onAnimalAlert);
-      if (handlers.onCombinedFrame) socket.on('combined_frame', handlers.onCombinedFrame);
+      if (handlers.onCameras) {
+        socket.off('cameras', handlers.onCameras);
+        socket.on('cameras', handlers.onCameras);
+      }
+      if (handlers.onAnimalAlert) {
+        socket.off('animal_alert', handlers.onAnimalAlert);
+        socket.on('animal_alert', handlers.onAnimalAlert);
+      }
+      if (handlers.onCombinedFrame) {
+        socket.off('combined_frame', handlers.onCombinedFrame);
+        socket.on('combined_frame', handlers.onCombinedFrame);
+      }
     });
   }
 

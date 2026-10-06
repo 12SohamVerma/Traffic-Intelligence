@@ -125,7 +125,7 @@
         .bumpImageUrl(BUMP_IMG)
         .backgroundImageUrl(SKY_IMG)
         .showAtmosphere(true)
-        .atmosphereColor('#2563EB')
+        .atmosphereColor('#3B82F6')
         .atmosphereAltitude(0.15)
         .pointsData([])
         .pointAltitude(0.02)
@@ -139,14 +139,51 @@
         .arcDashLength(0.4)
         .arcDashGap(0.2)
         .arcDashAnimateTime(3000)
+        .ringsData([])
+        .ringColor(function (r) { return r.color; })
+        .ringMaxRadius(function (r) { return r.maxRadius; })
+        .ringPropagationSpeed(function (r) { return r.propagationSpeed; })
+        .ringRepeatPeriod(function (r) { return r.repeatPeriod; })
         (el);
 
       globeInstance = world;
       currentView = options.initialView || 'local';
 
+      var controls = world.controls();
+      if (controls) {
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.5;
+        controls.enableZoom = true;
+      }
+
       if (options.onReady) options.onReady(world);
       return world;
     });
+  }
+
+  function buildGlowRings(cameras, priorityVehicles) {
+    var rings = [];
+    (cameras || []).forEach(function (cam, idx) {
+      rings.push({
+        lat: Number(cam.lat),
+        lng: Number(cam.lng),
+        color: '#3B82F6',
+        maxRadius: 1.2 + (idx % 4) * 0.15,
+        propagationSpeed: 0.8 + ((idx % 3) * 0.2),
+        repeatPeriod: 1300 + ((idx % 3) * 180)
+      });
+    });
+    (priorityVehicles || []).forEach(function (v, idx) {
+      rings.push({
+        lat: Number(v.lat),
+        lng: Number(v.lng),
+        color: '#EF4444',
+        maxRadius: 2.8 + (idx % 2) * 0.6,
+        propagationSpeed: 2.2 + ((idx % 2) * 0.4),
+        repeatPeriod: 900
+      });
+    });
+    return rings;
   }
 
   function updateGlobeData(payload) {
@@ -158,13 +195,15 @@
     var cameraPoints = buildCameraPoints(cameras);
     var emergencyPoints = buildEmergencyPoints(combined.priorityVehicles);
     var arcs = buildCongestionArcs(combined.congestion);
+    var rings = buildGlowRings(cameras, combined.priorityVehicles);
 
     cameraCluster = computeClusterCenter(cameras);
     var allPoints = cameraPoints.concat(emergencyPoints);
 
     globeInstance
       .pointsData(allPoints)
-      .arcsData(arcs);
+      .arcsData(arcs)
+      .ringsData(rings);
 
     if (currentView === 'local' && cameraCluster) {
       applyPointOfView('local', cameraCluster);
@@ -190,6 +229,31 @@
   function focusPoint(lat, lng, altitude) {
     if (!globeInstance || lat == null || lng == null) return;
     currentView = 'local';
+    
+    // Add a temporary glowing cyan pulse ring at the focused point
+    var currentRings = globeInstance.ringsData() || [];
+    var newRing = {
+      lat: Number(lat),
+      lng: Number(lng),
+      color: '#06B6D4',
+      maxRadius: 3.0,
+      propagationSpeed: 1.5,
+      repeatPeriod: 1000
+    };
+    
+    globeInstance.ringsData(currentRings.concat([newRing]));
+    
+    // Clean up the temporary ring after 6 seconds
+    setTimeout(function () {
+      if (globeInstance) {
+        var rings = globeInstance.ringsData() || [];
+        var filtered = rings.filter(function (r) {
+          return !(r.lat === newRing.lat && r.lng === newRing.lng && r.color === '#06B6D4');
+        });
+        globeInstance.ringsData(filtered);
+      }
+    }, 6000);
+
     globeInstance.pointOfView({
       lat: Number(lat),
       lng: Number(lng),

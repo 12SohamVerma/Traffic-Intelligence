@@ -37,3 +37,8 @@ traffic-backend/static/test_*
 *.db-journal
 *.db-wal
 *.db-shm
+# Personal / scratch files (keep out of the repo)
+500119751_BTech_*_TRANSCRIPT_*.pdf
+Faida_Tilak_Journey_29_Languages.docx
+/x.txt
+/New Text Document.txt

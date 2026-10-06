@@ -3,39 +3,294 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sign In — Traffic AI Platform</title>
+  <title>NEXUS Command — Authenticate</title>
   <link rel="stylesheet" href="/public/css/theme.css">
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
+  <link rel="stylesheet" href="/public/css/command-center.css">
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background:
+        radial-gradient(ellipse 50% 35% at 80% 20%, rgba(6, 182, 212, 0.08) 0%, transparent 50%),
+        radial-gradient(ellipse 40% 30% at 20% 80%, rgba(59, 130, 246, 0.06) 0%, transparent 45%),
+        radial-gradient(ellipse 30% 25% at 50% 50%, rgba(139, 92, 246, 0.03) 0%, transparent 40%),
+        #0F172A;
+    }
+
+    /* Grid overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(6, 182, 212, 0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(6, 182, 212, 0.02) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Scan line animation */
+    body::after {
+      content: '';
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(6, 182, 212, 0.4), transparent);
+      animation: login-scan 4s linear infinite;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    @keyframes login-scan {
+      0% { top: 0; opacity: 0; }
+      10% { opacity: 1; }
+      90% { opacity: 1; }
+      100% { top: 100vh; opacity: 0; }
+    }
+
+    .login-container {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 420px;
+      padding: 0 1.25rem;
+    }
+
+    .login-card {
+      background: rgba(24, 36, 56, 0.9);
+      backdrop-filter: blur(24px) saturate(1.4);
+      -webkit-backdrop-filter: blur(24px) saturate(1.4);
+      border: 1px solid rgba(6, 182, 212, 0.2);
+      border-radius: 16px;
+      box-shadow:
+        0 16px 48px rgba(0, 0, 0, 0.5),
+        0 0 0 1px rgba(6, 182, 212, 0.05),
+        inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      padding: 2.5rem 2rem;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Top accent line */
+    .login-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #06B6D4, #3B82F6, transparent);
+    }
+
+    /* Corner brackets */
+    .login-card::after {
+      content: '';
+      position: absolute;
+      top: 8px; left: 8px;
+      width: 16px; height: 16px;
+      border-top: 2px solid rgba(6, 182, 212, 0.3);
+      border-left: 2px solid rgba(6, 182, 212, 0.3);
+      border-radius: 3px 0 0 0;
+    }
+
+    .login-brand {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+
+    .login-icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 1rem;
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.15), rgba(59, 130, 246, 0.15));
+      border: 1px solid rgba(6, 182, 212, 0.25);
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      animation: tms-breathe 3s ease-in-out infinite;
+    }
+
+    @keyframes tms-breathe {
+      0%, 100% { box-shadow: 0 0 12px rgba(6, 182, 212, 0.15); }
+      50% { box-shadow: 0 0 24px rgba(6, 182, 212, 0.3); }
+    }
+
+    .login-brand h1 {
+      font-size: 1.4rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, #06B6D4, #3B82F6);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.02em;
+      margin: 0 0 0.4rem;
+    }
+
+    .login-brand p {
+      color: #64748B;
+      font-size: 0.82rem;
+      margin: 0;
+      letter-spacing: 0.02em;
+    }
+
+    .login-brand .version {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      color: #475569;
+      margin-top: 0.4rem;
+      letter-spacing: 0.06em;
+    }
+
+    .login-field {
+      margin-bottom: 1.15rem;
+    }
+
+    .login-field label {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94A3B8;
+      margin-bottom: 0.4rem;
+    }
+
+    .login-field input {
+      width: 100%;
+      padding: 0.7rem 0.9rem;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.88rem;
+      color: #F1F5F9;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid rgba(59, 130, 246, 0.15);
+      border-radius: 8px;
+      transition: all 0.2s ease;
+    }
+
+    .login-field input:focus {
+      outline: none;
+      border-color: #3B82F6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12), 0 0 16px rgba(59, 130, 246, 0.08);
+      background: rgba(15, 23, 42, 0.8);
+    }
+
+    .login-field input::placeholder {
+      color: #475569;
+    }
+
+    .login-submit {
+      width: 100%;
+      padding: 0.75rem;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(135deg, #3B82F6, #2563EB);
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      letter-spacing: 0.02em;
+      box-shadow: 0 4px 16px rgba(37, 99, 235, 0.3);
+      margin-top: 0.25rem;
+    }
+
+    .login-submit:hover:not(:disabled) {
+      background: linear-gradient(135deg, #2563EB, #1D4ED8);
+      box-shadow: 0 6px 24px rgba(37, 99, 235, 0.45);
+      transform: translateY(-1px);
+    }
+
+    .login-submit:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .login-submit:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .login-error {
+      display: none;
+      padding: 0.6rem 0.85rem;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.2);
+      border-radius: 8px;
+      color: #EF4444;
+      font-size: 0.82rem;
+      margin-bottom: 1.15rem;
+      font-weight: 500;
+    }
+
+    .login-footer {
+      text-align: center;
+      margin-top: 1.5rem;
+      font-size: 0.68rem;
+      color: #475569;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.04em;
+    }
+
+    .login-footer .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+
+    .login-footer .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #10B981;
+      box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
+    }
+  </style>
 </head>
-<body class="tms-app tms-bg-gradient tms-login-wrap tms-animate-in">
-  <div class="tms-glass-card tms-login-card tms-animate-scale">
-    <div style="text-align:center;margin-bottom:1.5rem;">
-      <div style="font-size:2.5rem;margin-bottom:0.5rem;">🚦</div>
-      <h1 style="font-size:1.35rem;margin-bottom:0.35rem;">Traffic AI Platform</h1>
-      <p style="color:var(--text-secondary);font-size:0.9rem;">Autonomous Multi-Agent Traffic Management</p>
+<body class="tms-app">
+  <div class="login-container">
+    <div class="login-card tms-animate-scale">
+      <div class="login-brand">
+        <div class="login-icon">◆</div>
+        <h1>NEXUS Command</h1>
+        <p>AI Smart City Operations Platform</p>
+        <div class="version">v10.0 — Enterprise Edition</div>
+      </div>
+
+      <div class="login-error" id="errorMsg"></div>
+
+      <form id="loginForm">
+        <div class="login-field">
+          <label for="username">Operator ID</label>
+          <input type="text" id="username" name="username" autocomplete="username" required placeholder="Enter operator credentials">
+        </div>
+        <div class="login-field">
+          <label for="password">Access Key</label>
+          <input type="password" id="password" name="password" autocomplete="current-password" required placeholder="Enter access key">
+        </div>
+        <button type="submit" class="login-submit" id="btnLogin">Authenticate</button>
+      </form>
+
+      <div class="login-footer">
+        <span class="status"><span class="dot"></span> All systems operational</span>
+      </div>
     </div>
-    <div id="errorMsg" class="tms-empty-state" style="display:none;color:var(--danger);background:var(--danger-light);padding:0.65rem;border-radius:var(--radius-sm);margin-bottom:1rem;"></div>
-    <form id="loginForm">
-      <div style="margin-bottom:1rem;">
-        <label class="tms-label" for="username">Username</label>
-        <input class="tms-input" type="text" id="username" name="username" autocomplete="username" required placeholder="Enter username">
-      </div>
-      <div style="margin-bottom:1.25rem;">
-        <label class="tms-label" for="password">Password</label>
-        <input class="tms-input" type="password" id="password" name="password" autocomplete="current-password" required placeholder="Enter password">
-      </div>
-      <button type="submit" class="tms-btn tms-btn--primary" id="btnLogin" style="width:100%;padding:0.75rem;">Sign in</button>
-    </form>
   </div>
+
   <script>
   (function () {
     var form = document.getElementById('loginForm');
     var errorMsg = document.getElementById('errorMsg');
     var btnLogin = document.getElementById('btnLogin');
     function showError(msg) {
-      errorMsg.textContent = msg || 'Invalid username or password.';
+      errorMsg.textContent = msg || 'Invalid credentials. Access denied.';
       errorMsg.style.display = 'block';
     }
     form.addEventListener('submit', function (e) {
@@ -43,9 +298,9 @@
       errorMsg.style.display = 'none';
       var username = document.getElementById('username').value.trim();
       var password = document.getElementById('password').value;
-      if (!username || !password) { showError('Please enter username and password.'); return; }
+      if (!username || !password) { showError('Please enter operator ID and access key.'); return; }
       btnLogin.disabled = true;
-      btnLogin.textContent = 'Signing in…';
+      btnLogin.textContent = 'Authenticating…';
       fetch(window.location.origin + '/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -53,11 +308,11 @@
         credentials: 'include',
       }).then(function (res) { return res.json().catch(function () { return {}; }); })
         .then(function (data) {
-          if (data.ok) { window.location.href = data.redirect || '/traffic-digital-twin.html'; return; }
-          showError(data.message || 'Login failed.');
+          if (data.ok) { window.location.href = data.redirect || '/ai-command-center.html'; return; }
+          showError(data.message || 'Authentication failed. Access denied.');
         })
-        .catch(function () { showError('Network error. Is the backend running?'); })
-        .finally(function () { btnLogin.disabled = false; btnLogin.textContent = 'Sign in'; });
+        .catch(function () { showError('Connection error. Is the command center online?'); })
+        .finally(function () { btnLogin.disabled = false; btnLogin.textContent = 'Authenticate'; });
     });
   })();
   </script>

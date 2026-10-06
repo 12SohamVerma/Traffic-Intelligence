@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
+  <link rel="stylesheet" href="/public/css/command-center.css">
   <style>
     body { margin: 0; overflow: hidden; }
     .tms-twin-shell {
@@ -72,8 +73,8 @@
       align-items: center;
       gap: 0.35rem;
       padding: 0.35rem 0.75rem;
-      background: rgba(255,255,255,0.92);
-      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.15);
       border-radius: 999px;
       font-size: 0.75rem;
       font-weight: 600;
@@ -243,7 +244,7 @@
     .tms-spatial-cell code { display: block; font-size: 0.65rem; color: var(--text-secondary); }
   </style>
 </head>
-<body class="tms-app tms-twin-shell">
+<body class="tms-app tms-twin-shell tms-bg-gradient">
   <div id="tmsNavRoot"></div>
   <div id="tmsObsRoot"></div>
 
@@ -251,13 +252,10 @@
     <!-- LEFT: Layers + Health + Timeline -->
     <aside class="tms-twin-sidebar tms-animate-left">
       <div class="tms-twin-sidebar__head">
-        <h2>Operational Layers</h2>
+        <h2>Operations Center</h2>
       </div>
       <div class="tms-twin-sidebar__body">
-        <div id="layerToggles"></div>
-        <p id="layerStatus" class="tms-mono" style="margin-top:0.5rem;font-size:0.7rem;"></p>
-
-        <div class="tms-timeline-block">
+        <div class="tms-timeline-block" style="margin-top:0; border-top:none;">
           <h2 style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-secondary);">Timeline Playback</h2>
           <div class="tms-timeline-btns">
             <button type="button" data-timeline-window="300000" class="active">5 min</button>
@@ -300,12 +298,22 @@
     </aside>
 
     <!-- CENTER: Map -->
-    <section class="tms-twin-map-wrap tms-animate-scale">
-      <div class="tms-twin-map-badge">
+    <section class="tms-twin-map-wrap tms-animate-scale" style="position:relative; flex:1;">
+      <div class="tms-twin-map-badge" style="z-index:500;">
         <span class="tms-live-pill">Digital Twin Live</span>
         <span class="tms-badge tms-badge--primary">Primary Ops</span>
       </div>
       <div id="twinMap"></div>
+      
+      <!-- Floating Layer Toggle Trigger -->
+      <button type="button" class="tms-btn tms-btn--secondary" id="btnLayerTogglePanel" style="position:absolute; top:0.75rem; right:0.75rem; z-index:1000; box-shadow:var(--shadow); display:flex; align-items:center; gap:0.35rem; font-weight:600;">Layers ⚙️</button>
+      
+      <!-- Floating Layer Config Panel -->
+      <div id="layerConfigPanel" class="tms-glass-card tms-hud-panel" style="position:absolute; top:2.8rem; right:0.75rem; z-index:1000; display:none; width:240px; box-shadow:var(--shadow-lg);">
+        <h3 style="margin-top:0; margin-bottom:0.5rem; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-secondary);">Map Layers</h3>
+        <div id="layerToggles" style="display:flex; flex-direction:column; gap:0.35rem; font-size:0.78rem;"></div>
+        <p id="layerStatus" class="tms-mono" style="margin-top:0.5rem; font-size:0.7rem; color:var(--text-secondary);"></p>
+      </div>
     </section>
 
     <!-- RIGHT: AI Intelligence -->
@@ -346,6 +354,8 @@
     </div>
   </div>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="/public/js/three-particles.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="/public/js/api-client.js"></script>
   <script src="/public/js/data-policy.js"></script>
@@ -370,6 +380,11 @@
       TMSVoiceOps.mount('#voiceOpsRoot', {
         onEntitySelect: function (ent) { app.zoomToEntity(ent); },
         onNavigate: function (dest) { app.routeToEntity(dest); },
+        onResult: function (result) {
+          if (result && (result.intent === 'whereami' || result.intent === 'whereisthis') && result.entities && result.entities.length) {
+            app.zoomToEntity(result.entities[0]);
+          }
+        }
       });
     }).catch(function (err) {
       console.error('Digital Twin init failed:', err);
