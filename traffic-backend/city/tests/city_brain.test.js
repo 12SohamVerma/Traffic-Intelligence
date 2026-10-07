@@ -418,12 +418,45 @@ function observe(b, camId, dets, t = Date.now()) {
     const h15 = s.horizons[15];
     assert.strictEqual(h15.served, 'ridge-ar', h15.reason);
     assert.ok(h15.evaluation['ridge-ar'].rmse < h15.evaluation.persistence.rmse);
+    // serving: shift the series so its last bucket is "now" → ridge horizon carries feature contributions
+    const shift = Date.now() - history.camA[history.camA.length - 1].t;
+    history.camA.forEach((r) => { r.t += shift; });
+    const p = await fs1.predict('seg-camA', [15]);
+    assert.ok(String(p.horizons[0].modelVersion).startsWith('ridge-ar'), p.horizons[0].servedReason);
+    assert.ok(p.horizons[0].factors.length > 0 && p.horizons[0].factors.every((f) => /contribution/.test(f.factor) && Number.isFinite(f.value)));
+    assert.ok(/ridge/.test(p.method));
     assert.ok(h15.evaluation['ridge-ar'].samples >= 10 && h15.evaluation['ridge-ar'].macroF1 >= 0);
     const tiny = new ForecastingService({ loadHistory: async () => ({ camA: history.camA.slice(0, 20) }), fallback });
     const s2 = await tiny.train();
     assert.strictEqual(s2.horizons[5].served, 'holt-linear');
     assert.ok(/insufficient history/.test(s2.horizons[5].reason));
     assert.strictEqual(s2.horizons[5].evaluation, null, 'no metrics without validation data');
+  });
+
+  await test('satellite: no bounds → geolocation unavailable; bounds → projected hotspots; fusion age gate', () => {
+    const { analyze } = require('../satellite_intel');
+    const box = (x, y) => ({ bbox: [x - 4, y - 4, x + 4, y + 4], confidence: 0.8, class_name: 'car' });
+    // 6 cars clustered near pixel (100,100), 3 scattered singles
+    const dets = [box(100, 100), box(104, 98), box(98, 106), box(102, 102), box(106, 104), box(96, 96), box(500, 80), box(80, 520), box(560, 560)];
+    const none = analyze({ detections: dets, imageSize: [640, 640], model: 'm' });
+    assert.strictEqual(none.geolocated, false);
+    assert.strictEqual(none.message, 'Geolocation unavailable');
+    assert.strictEqual(none.hotspots.length, 0);
+    assert.strictEqual(none.density, null);
+    assert.ok(none.detections.every((d) => d.lat === undefined), 'no coordinates without geo-reference');
+    const bounds = { north: 28.63, south: 28.62, east: 77.21, west: 77.2 };
+    const g = analyze({ detections: dets, imageSize: [640, 640], bounds, model: 'm', capturedAt: new Date().toISOString() });
+    assert.strictEqual(g.geolocated, true);
+    assert.strictEqual(g.vehicleCount, 9);
+    assert.strictEqual(g.hotspots.length, 1);
+    const h = g.hotspots[0];
+    assert.strictEqual(h.vehicleCount, 6);
+    // pixel (100,100)/640 → lat 28.63 - 0.156*0.01, lng 77.2 + 0.156*0.01
+    assert.ok(Math.abs(h.lat - (28.63 - (100 / 640) * 0.01)) < 0.0003 && Math.abs(h.lng - (77.2 + (100 / 640) * 0.01)) < 0.0003);
+    assert.strictEqual(g.fusable, true);
+    const old = analyze({ detections: dets, imageSize: [640, 640], bounds, model: 'm', capturedAt: new Date(Date.now() - 3600e3).toISOString() });
+    assert.strictEqual(old.fusable, false);
+    assert.strictEqual(analyze({ detections: dets, bounds: { north: 1, south: 2, east: 3, west: 4 } }).geolocated, false);
   });
 
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

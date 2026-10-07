@@ -40,11 +40,11 @@
     this.simResult = null;
     this.pickTarget = null;
     this.emOrigin = null;
-    ['events', 'corridors', 'vehicles', 'hospitals'].forEach(function (id) {
-      if (self.layerEnabled[id] === undefined) self.layerEnabled[id] = id !== 'hospitals';
+    ['events', 'corridors', 'vehicles', 'hospitals', 'satellite'].forEach(function (id) {
+      if (self.layerEnabled[id] === undefined) self.layerEnabled[id] = id !== 'hospitals' && id !== 'satellite';
     });
     return baseInit.call(this).then(function () {
-      ['events', 'corridors', 'vehicles', 'hospitals'].forEach(function (id) {
+      ['events', 'corridors', 'vehicles', 'hospitals', 'satellite'].forEach(function (id) {
         if (!self.layerGroups[id]) self.layerGroups[id] = L.layerGroup();
       });
       self._buildBrainBar();
@@ -109,7 +109,7 @@
       self._renderBrainBar();
       self._renderEmergencyDock();
       if (self.playbackTs == null) {
-        ['events', 'corridors', 'vehicles', 'hospitals', 'cctv', 'congestion'].forEach(function (id) {
+        ['events', 'corridors', 'vehicles', 'hospitals', 'satellite', 'cctv', 'congestion'].forEach(function (id) {
           if (self.layerEnabled[id]) self._renderLayer(id);
         });
       }
@@ -316,6 +316,34 @@
           }),
         }).bindPopup('<div class="cb-pop"><strong>' + esc(v.id) + '</strong>' + UI.badge('gps') +
           '<div class="cb-note">' + (v.speedKmh != null ? v.speedKmh + ' km/h · ' : '') + 'seen ' + v.ageSec + ' s ago' + (v.stale ? ' (stale)' : '') + '</div></div>'));
+      });
+    } else if (layerId === 'satellite') {
+      // geo-referenced uploads only (backend refuses to place images without bounds); refetched ≤ every 30 s
+      if (!this._satFetchedAt || Date.now() - this._satFetchedAt > 30000) {
+        this._satFetchedAt = Date.now();
+        fetch('/api/city/satellite/hotspots?limit=5', { credentials: 'same-origin' })
+          .then(function (r) { return r.ok ? r.json() : { analyses: [] }; })
+          .then(function (d) { self.satAnalyses = d.analyses || []; if (self.layerEnabled.satellite) self._renderExtraLayer('satellite'); })
+          .catch(function () {});
+      }
+      var seenFootprints = {};
+      (this.satAnalyses || []).filter(function (a) {
+        // newest first: show only the latest analysis per image footprint
+        var k = JSON.stringify(a.bounds);
+        if (seenFootprints[k]) return false;
+        seenFootprints[k] = true;
+        return true;
+      }).forEach(function (a) {
+        var b = a.bounds;
+        if (b) group.addLayer(L.rectangle([[b.south, b.west], [b.north, b.east]], { color: '#38BDF8', weight: 1, dashArray: '4,4', fill: false })
+          .bindTooltip(esc(a.label)));
+        (a.hotspots || []).forEach(function (h) {
+          group.addLayer(L.circle([h.lat, h.lng], { radius: h.radiusM, color: '#F59E0B', weight: 2, fillColor: '#F59E0B', fillOpacity: 0.25 })
+            .bindPopup('<div class="cb-pop"><strong>Satellite hotspot</strong>' + UI.badge('satellite') +
+              '<div class="cb-note">' + h.vehicleCount + ' vehicles · ' + h.densityPerKm2 + ' / km² · detector confidence ' + Math.round(h.confidence * 100) + '%<br>' +
+              esc(a.label) + ' · ' + esc(a.model) +
+              (h.affectedRoads && h.affectedRoads.length ? '<br>roads: ' + esc(h.affectedRoads.map(function (r) { return r.name; }).join(', ')) : '') + '</div></div>'));
+        });
       });
     } else if (layerId === 'hospitals') {
       (c.hospitals || []).forEach(function (h) {

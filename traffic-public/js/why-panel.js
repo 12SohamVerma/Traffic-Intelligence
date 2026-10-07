@@ -32,7 +32,7 @@
 
   function badge(provenance) {
     var p = String(provenance || 'none').toLowerCase();
-    var map = { live: 'LIVE', replay: 'REPLAY', predicted: 'PREDICTED', simulation: 'SIMULATION', operator: 'OPERATOR', gps: 'GPS', recommendation: 'RECOMMENDATION' };
+    var map = { live: 'LIVE', replay: 'REPLAY', predicted: 'PREDICTED', simulation: 'SIMULATION', operator: 'OPERATOR', gps: 'GPS', satellite: 'SATELLITE', recommendation: 'RECOMMENDATION' };
     var label = map[p] || 'NO DATA';
     var cls = map[p] ? p : 'none';
     return '<span class="cb-badge cb-badge--' + cls + '" title="Data provenance">' + label + '</span>';

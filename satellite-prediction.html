@@ -162,6 +162,19 @@
         </select>
       </div>
 
+      <!-- Geo-reference (Stage 13): without bounds no map coordinates are produced -->
+      <div class="tms-glass-card">
+        <h3 style="margin-top: 0; margin-bottom: 0.5rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary);">Geo-reference (optional, north-up image)</h3>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:0.4rem; font-size:0.75rem;">
+          <label>North lat<input id="geoNorth" class="tms-input" type="number" step="0.000001"></label>
+          <label>South lat<input id="geoSouth" class="tms-input" type="number" step="0.000001"></label>
+          <label>East lng<input id="geoEast" class="tms-input" type="number" step="0.000001"></label>
+          <label>West lng<input id="geoWest" class="tms-input" type="number" step="0.000001"></label>
+          <label>Captured at<input id="geoCaptured" class="tms-input" type="datetime-local"></label>
+        </div>
+        <p style="font-size:0.72rem; color:var(--text-secondary); margin:0.4rem 0 0;">Leave empty if the image has no geo-reference — the result will say “Geolocation unavailable”. Hotspots are fused with live events only if the capture is ≤ 30 min old.</p>
+      </div>
+
       <!-- Live Previews -->
       <div class="tms-preview-wrap">
         <div class="tms-img-card" id="cardOriginal">
@@ -189,17 +202,17 @@
       </div>
 
       <div class="tms-glass-card tms-stat-card">
-        <span class="tms-stat-label">Density (Occupancy)</span>
+        <span class="tms-stat-label">Density (vehicles / km²)</span>
         <span class="tms-stat-value tms-stat-value--success" id="lblDensity">—</span>
       </div>
 
       <div class="tms-glass-card tms-stat-card">
-        <span class="tms-stat-label">Congestion Score</span>
+        <span class="tms-stat-label">Hotspots (geo-located)</span>
         <span class="tms-stat-value tms-stat-value--warning" id="lblCongestion">—</span>
       </div>
 
       <div class="tms-glass-card tms-stat-card">
-        <span class="tms-stat-label">Traffic Classification</span>
+        <span class="tms-stat-label">Mean detection confidence</span>
         <span class="tms-stat-value" id="lblClassification">—</span>
       </div>
 
@@ -215,7 +228,7 @@
             <span>Model:</span><strong class="tms-mono" id="lblModelName">Statellite_best.pt</strong>
           </div>
           <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.25rem 0;">
-            <span>YOLO Status:</span><span class="tms-badge tms-badge--success">ACTIVE</span>
+            <span>Last inference:</span><span class="tms-badge" id="lblInferStatus">NOT RUN</span>
           </div>
           <div style="display:flex; justify-content:space-between; padding:0.25rem 0;">
             <span>Framework:</span><span class="tms-mono">Ultralytics v8</span>
@@ -283,7 +296,16 @@
         if (fileInput.files.length) {
           selectedFile = fileInput.files[0];
           runPrediction(selectedFile);
+          fileInput.value = ''; // allow re-selecting the same file (e.g. after adding a geo-reference)
         }
+      });
+
+      // Re-analyze the current image once the geo-reference is complete (all four bounds) or the capture time changes
+      ['geoNorth', 'geoSouth', 'geoEast', 'geoWest', 'geoCaptured'].forEach(function (id) {
+        document.getElementById(id).addEventListener('change', function () {
+          var all = ['geoNorth', 'geoSouth', 'geoEast', 'geoWest'].every(function (k) { return document.getElementById(k).value !== ''; });
+          if (selectedFile && (all || id === 'geoCaptured')) runPrediction(selectedFile);
+        });
       });
 
       function loadSampleImage(url) {
@@ -326,50 +348,56 @@
         var cardAnnotatedHeader = document.querySelector('#cardAnnotated h4');
         if (cardAnnotatedHeader) cardAnnotatedHeader.textContent = 'Annotated Detections (YOLO Model: ' + selectedModel + ')';
 
-        // 1. Get Detections from /detect-json?type=satellite&model=...
-        var fd = new FormData();
-        fd.append('image', file);
-
-        fetch('/detect-json?type=satellite&model=' + encodeURIComponent(selectedModel), { method: 'POST', body: fd })
-          .then(function (res) { return res.json(); })
-          .then(function (data) {
-            if (data.error) {
-              throw new Error(data.error);
-            }
-            var count = data.vehicle_count != null ? data.vehicle_count : 0;
-            var density = Math.min(100, Math.round((count / 15) * 100));
-            var score = Math.min(100, Math.round((count / 20) * 100));
-            var classification = data.traffic_level || 'LOW';
-
-            // Update stats
-            TMSData.animateCounter(document.getElementById('lblVehicles'), count);
-            document.getElementById('lblDensity').textContent = density + '%';
-            document.getElementById('lblCongestion').textContent = score + '%';
-            document.getElementById('lblClassification').textContent = classification;
-            
-            var classCls = classification === 'HIGH' ? 'tms-stat-value--danger' : (classification === 'MEDIUM' ? 'tms-stat-value--warning' : 'tms-stat-value--success');
-            document.getElementById('lblClassification').className = 'tms-stat-value ' + classCls;
-
-            // Update summary
-            var summary = selectedModel + ' completed processing. Detected ' + count + ' vehicle(s) in segment. ' +
-              'Calculated congestion score: ' + score + '% (Classification: ' + classification + '). ' +
-              (classification === 'HIGH' ? 'System recommends activating emergency traffic diversion lanes.' : 'Traffic flow is optimal.');
-            document.getElementById('summaryNarrative').textContent = summary;
-
-            // Save to localStorage for integration
-            localStorage.setItem('tms_last_satellite_prediction', JSON.stringify({
-              vehicleCount: count,
-              density: density,
-              congestionScore: score,
-              classification: classification,
-              timestamp: new Date().toLocaleTimeString(),
-              summary: summary
-            }));
-          })
-          .catch(function (err) {
-            document.getElementById('annotatedPlaceholder').textContent = 'Error: ' + err.message;
-            document.getElementById('summaryNarrative').textContent = 'Model execution failed.';
-          });
+        // 1. Backend geospatial analysis (/api/city/satellite/analyze). All numbers come from the
+        //    model + supplied geo-reference; nothing is derived from fixed formulas on this page.
+        function num(id) { var v = document.getElementById(id).value; return v === '' ? null : Number(v); }
+        var bounds = { north: num('geoNorth'), south: num('geoSouth'), east: num('geoEast'), west: num('geoWest') };
+        var hasBounds = bounds.north != null && bounds.south != null && bounds.east != null && bounds.west != null;
+        var capturedVal = document.getElementById('geoCaptured').value;
+        var b64Reader = new FileReader();
+        b64Reader.onload = function (ev) {
+          var body = { imageBase64: ev.target.result, model: selectedModel };
+          if (hasBounds) body.bounds = bounds;
+          if (capturedVal) body.capturedAt = new Date(capturedVal).toISOString();
+          fetch('/api/city/satellite/analyze', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+            .then(function (res) {
+              return res.json().catch(function () { return {}; }).then(function (d) {
+                if (res.status === 401 || res.status === 403) throw new Error('Operator or admin login required for satellite analysis');
+                if (!res.ok) throw new Error(d.error || ('HTTP ' + res.status));
+                return d;
+              });
+            })
+            .then(function (d) {
+              TMSData.animateCounter(document.getElementById('lblVehicles'), d.vehicleCount);
+              var st = document.getElementById('lblInferStatus');
+              if (st) { st.textContent = 'OK ' + new Date().toLocaleTimeString(); st.className = 'tms-badge tms-badge--success'; }
+              document.getElementById('lblClassification').textContent = d.confidence != null ? Math.round(d.confidence * 100) + '%' : '—';
+              document.getElementById('lblClassification').className = 'tms-stat-value';
+              var parts = [d.model + ': ' + d.vehicleCount + ' vehicle(s) detected (confidence ≥ 0.25).'];
+              if (!d.geolocated) {
+                document.getElementById('lblDensity').textContent = 'Geolocation unavailable';
+                document.getElementById('lblCongestion').textContent = '—';
+                parts.push('Geolocation unavailable: ' + d.reason + '. No map coordinates, density or hotspots are produced.');
+              } else {
+                document.getElementById('lblDensity').textContent = d.density.vehiclesPerKm2 != null ? d.density.vehiclesPerKm2 : '—';
+                document.getElementById('lblCongestion').textContent = d.hotspots.length;
+                parts.push('Area ' + d.areaKm2 + ' km² (' + d.projection + ').');
+                parts.push('Hotspot rule: ' + d.hotspotRule + '.');
+                d.hotspots.slice(0, 3).forEach(function (h, i) {
+                  parts.push('#' + (i + 1) + ' ' + h.vehicleCount + ' vehicles, ' + h.densityPerKm2 + '/km² at ' + h.lat + ', ' + h.lng +
+                    (h.affectedRoads && h.affectedRoads.length ? ' — ' + h.affectedRoads.map(function (r) { return r.name; }).join(', ') : ''));
+                });
+                parts.push(d.fusion + '.');
+              }
+              document.getElementById('summaryNarrative').textContent = parts.join(' ');
+            })
+            .catch(function (err) {
+              var st = document.getElementById('lblInferStatus');
+              if (st) { st.textContent = 'FAILED'; st.className = 'tms-badge tms-badge--danger'; }
+              document.getElementById('summaryNarrative').textContent = 'Analysis failed: ' + err.message;
+            });
+        };
+        b64Reader.readAsDataURL(file);
 
         // 2. Fetch annotated image from /detect-image?type=satellite&model=...
         var fdImg = new FormData();

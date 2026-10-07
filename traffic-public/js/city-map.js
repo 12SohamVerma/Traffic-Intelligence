@@ -48,7 +48,7 @@
     var zoom = center && center.source === 'cameras' ? 13 : 12;
 
     state.map = L.map(containerId).setView([lat, lng], zoom);
-    var attr = '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> | ESRI | CARTO';
+    var attr = '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> | Esri';
 
     state.baseLayers.street = L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
@@ -59,8 +59,8 @@
       { attribution: attr, maxZoom: 19 }
     );
     var labels = L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png',
-      { attribution: attr, maxZoom: 20 }
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      { attribution: attr, maxZoom: 19 }
     );
     state.baseLayers.hybrid = L.layerGroup([state.baseLayers.satellite, labels]);
     state.baseLayers._labels = labels;

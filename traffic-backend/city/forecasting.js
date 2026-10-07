@@ -260,6 +260,9 @@ class ForecastingService {
         probability: Math.round((1 - normCdf((HEAVY - v) / sigma)) * 100) / 100,
         confidence: Math.round((normCdf((hi - v) / sigma) - normCdf((lo - v) / sigma)) * 100) / 100,
         features: Object.fromEntries(FEATURE_NAMES.map((n, i) => [n, Math.round(x[i] * 1000) / 1000])),
+        factors: FEATURE_NAMES.map((n, i) => ({ factor: n, value: Math.round(m.model.weights[i] * x[i] * 1000) / 1000 }))
+          .filter((f) => f.factor !== 'bias' && f.value !== 0).sort((p, q) => Math.abs(q.value) - Math.abs(p.value)).slice(0, 4)
+          .map((f) => ({ factor: f.factor + ' (contribution)', value: f.value })),
         modelVersion: `ridge-ar@${m.model.version} (trained ${this.trainedAt})`,
         forecastTimestamp: generated,
         timestamp: new Date(lastK * 60000 + hb.horizonMin * 60000).toISOString(),
@@ -270,7 +273,13 @@ class ForecastingService {
       };
     });
     const anyRidge = hs.some((h) => String(h.modelVersion || '').startsWith('ridge'));
-    return { ...base, horizons: hs, model: anyRidge ? 'ridge-ar' : base.model, available: hs.some((h) => h.available) };
+    return {
+      ...base,
+      horizons: hs,
+      model: anyRidge ? 'ridge-ar' : base.model,
+      method: anyRidge ? 'ridge autoregression on lagged score/occupancy/vehicles/speed + time-of-day features where it beat persistence on held-out data; Holt fallback elsewhere (see modelVersion per horizon)' : base.method,
+      available: hs.some((h) => h.available),
+    };
   }
 
   summary() {

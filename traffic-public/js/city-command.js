@@ -42,9 +42,12 @@
   function initMap() {
     S.map = L.map('ccMap', { zoomControl: false, attributionControl: true }).setView([28.6189, 77.209], 14);
     L.control.zoom({ position: 'bottomright' }).addTo(S.map);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO', maxZoom: 19,
+    // CARTO basemaps now require an API key (keyless requests return an "API KEY REQUIRED" tile);
+    // Esri dark-gray canvas + its label reference layer are keyless.
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxNativeZoom: 16, maxZoom: 19,
     }).addTo(S.map);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 19 }).addTo(S.map);
     ['roads', 'cameras', 'events', 'corridors', 'vehicles', 'route', 'sim'].forEach(function (k) { S.layers[k] = L.layerGroup().addTo(S.map); });
     S.map.on('click', onMapClick);
   }

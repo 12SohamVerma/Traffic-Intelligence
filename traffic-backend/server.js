@@ -168,7 +168,10 @@ const loginLimiter = rateLimit({
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(metrics.middleware);
 app.use(cors({ origin: CORS_ORIGIN, credentials: true }));
-app.use(express.json());
+// large uploads (satellite imagery) use their own size-limited parser in city/routes.js
+const defaultJson = express.json();
+const LARGE_JSON_PATHS = new Set(['/api/city/satellite/analyze']);
+app.use((req, res, next) => (LARGE_JSON_PATHS.has(req.path) ? next() : defaultJson(req, res, next)));
 app.use(cookieParser());
 
 app.use(require('./api_aliases').aliasMiddleware);

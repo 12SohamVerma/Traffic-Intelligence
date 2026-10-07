@@ -285,6 +285,16 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
     if (s.speed.status === 'UNKNOWN') ok(s.speed.reason);
   });
 
+  await check('satellite analyze: role-gated, validated; hotspots list is labelled', async () => {
+    eq((await call('POST', '/api/city/satellite/analyze', { body: {} })).status, 401, 'anonymous');
+    eq((await call('POST', '/api/city/satellite/analyze', { body: {}, as: viewer })).status, 403, 'viewer');
+    eq((await call('POST', '/api/city/satellite/analyze', { body: { imageBase64: 'AAAA', model: '../x.pt' }, as: op })).status, 400, 'bad model');
+    eq((await call('POST', '/api/city/satellite/analyze', { body: { model: 'Statellite_best.pt' }, as: op })).status, 400, 'no image');
+    const h = (await call('GET', '/api/city/satellite/hotspots', { as: op })).data;
+    ok(Array.isArray(h.analyses));
+    h.analyses.forEach((a) => ok(a.bounds && /^SATELLITE/.test(a.label), 'only geo-referenced, labelled analyses'));
+  });
+
   console.log(`\n${pass} passed, ${fail} failed${fail ? ': ' + failures.join('; ') : ''}`);
   process.exitCode = fail ? 1 : 0;
 })();

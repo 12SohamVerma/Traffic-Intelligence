@@ -172,6 +172,13 @@ function initTables() {
       provenance TEXT,
       json TEXT
     )`);
+    db.run(`CREATE TABLE IF NOT EXISTS satellite_analyses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT,
+      requested_by TEXT,
+      geolocated INTEGER,
+      json TEXT
+    )`);
     db.run(`CREATE TABLE IF NOT EXISTS camera_calibrations (
       camera_id TEXT PRIMARY KEY,
       version INTEGER,

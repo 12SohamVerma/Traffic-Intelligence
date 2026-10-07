@@ -48,3 +48,8 @@ of real observations before they can be evaluated.
 - Inputs from REPLAY cameras produce forecasts of replay data; provenance is carried through.
 - Live predictions need ~5 minutes of fresh observations before lag features exist.
 - No external traffic feed is used; weather/events features are not yet in the model.
+- When ridge-AR loses to persistence, the served fallback is Holt, which is **not itself scored on held-out data**
+  (persistence won in that case). Example from a later retrain on the same replay data (411 observations):
+  +5 min persistence RMSE 0.163 vs ridge-AR 0.193 → ridge not served, `servedReason` says so.
+  Adding Holt as an evaluated third candidate is future work.
+- Ridge horizons expose `factors`: the four largest weight × feature contributions to the predicted score.

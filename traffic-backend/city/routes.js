@@ -8,6 +8,9 @@ const { handleVoice } = require('./voice_intents');
 const { STRATEGIES } = require('./routing_engine');
 const { SCENARIOS } = require('./simulation');
 const osm = require('./osm_provider');
+const express = require('express');
+const satellite = require('./satellite_intel');
+const { pointToPolyline: ptLine } = require('./geo');
 
 const OPERATOR = ['admin', 'operator'];
 const REPORTABLE_TYPES = ['incident', 'accident', 'road_closure', 'hazard', 'cctv_blockage', 'satellite_density', 'route_delay', 'speed_drop', 'pedestrian_on_carriageway'];
@@ -373,6 +376,51 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
       return res.status(502).json({ error: 'AI detection failed: ' + err.message });
     }
   });
+
+  // ----- satellite geospatial intelligence -----
+  const bigJson = express.json({ limit: '20mb' });
+  app.post('/api/city/satellite/analyze', requireRole(OPERATOR), bigJson, (req, res) => send(res, async () => {
+    const b = req.body || {};
+    const m = String(b.model || 'Statellite_best.pt').split(/[\\/]/).pop();
+    if (!['Statellite_best.pt', 'Statellite_car_detection_best.pt', 'Statellite_last.pt'].includes(m)) throw Object.assign(new Error('unknown satellite model'), { statusCode: 400 });
+    const b64 = String(b.imageBase64 || '').replace(/^data:image\/[a-z]+;base64,/, '');
+    if (!b64 || b64.length > 20e6) throw Object.assign(new Error('imageBase64 required (≤ 15 MB)'), { statusCode: 400 });
+    const FormData = require('form-data');
+    const axios = require('axios');
+    const form = new FormData();
+    form.append('image', Buffer.from(b64, 'base64'), { filename: 'upload.jpg' });
+    const headers = { ...form.getHeaders(), ...(process.env.AI_SERVICE_TOKEN ? { 'X-Service-Token': process.env.AI_SERVICE_TOKEN } : {}) };
+    const det = (await axios.post(`${brain.observer.pythonBase}/detect-json?type=satellite&model=${encodeURIComponent(m)}`, form, { headers, timeout: 60000, maxBodyLength: Infinity })).data;
+    const out = satellite.analyze({ detections: det.detections, imageSize: det.image_size, bounds: b.bounds, model: m, capturedAt: b.capturedAt || null });
+    if (out.geolocated) {
+      const roads = brain.world.roads_();
+      out.hotspots.forEach((h) => {
+        h.affectedRoads = roads.filter((r) => (r.geometry ? ptLine(h, r.geometry).distance : require('./geo').haversine(h, r)) <= h.radiusM + 50).map((r) => ({ id: r.id, name: r.displayName }));
+      });
+      out.camerasInBounds = brain.cameras.filter((c) => c.lat <= out.bounds.north && c.lat >= out.bounds.south && c.lng <= out.bounds.east && c.lng >= out.bounds.west).map((c) => c.id);
+      if (out.fusable) {
+        out.hotspots.forEach((h) => brain.events.ingest({
+          type: 'satellite_density', source: 'satellite_ai', latitude: h.lat, longitude: h.lng, confidence: h.confidence, severity: h.densityPerKm2 >= 2000 ? 'high' : 'medium',
+          provenance: 'satellite', objects: [{ class: 'car', count: h.vehicleCount }],
+          evidence: [{ label: 'Satellite hotspot', value: `${h.vehicleCount} vehicles, ${h.densityPerKm2}/km² (captured ${out.capturedAt})` }],
+          description: `Satellite vehicle hotspot (${h.vehicleCount} vehicles)`,
+        }));
+        out.fusion = 'hotspots ingested as satellite evidence (capture ≤ 30 min old)';
+      } else {
+        out.fusion = 'not fused with live events: capture time missing or older than 30 min (shown as hotspot layer only)';
+      }
+    }
+    if (brain.db) {
+      brain.db.dbRun('INSERT INTO satellite_analyses (timestamp, requested_by, geolocated, json) VALUES (?, ?, ?, ?)', [new Date().toISOString(), userOf(req), out.geolocated ? 1 : 0, JSON.stringify({ ...out, detections: out.detections.slice(0, 500) })]).catch(() => {});
+    }
+    brain.audit(userOf(req), 'satellite_analyze', `${m}:${out.geolocated ? 'geo' : 'no-geo'}:${out.vehicleCount}`);
+    return out;
+  }));
+  app.get('/api/city/satellite/hotspots', (req, res) => send(res, async () => {
+    if (!brain.db) return { analyses: [] };
+    const rows = await brain.db.dbQuery('SELECT id, timestamp, json FROM satellite_analyses WHERE geolocated = 1 ORDER BY id DESC LIMIT ?', [Math.min(50, Number(req.query.limit) || 10)]);
+    return { analyses: rows.map((r) => { const j = JSON.parse(r.json); return { id: r.id, analyzedAt: r.timestamp, capturedAt: j.capturedAt, model: j.model, bounds: j.bounds, vehicleCount: j.vehicleCount, density: j.density, hotspots: j.hotspots, label: 'SATELLITE (capture time ' + (j.capturedAt || 'unknown') + ')' }; }) };
+  }));
 
   // ----- global search / command -----
   app.get('/api/city/search', (req, res) => send(res, () => {

@@ -601,42 +601,31 @@
     }
   }
 
+  var lastSatFetch = 0;
+  // Latest geo-referenced satellite analysis persisted by the backend (no client-side derived metrics).
   function renderSatelliteSummary() {
     var el = document.getElementById('satSummaryPanel');
     if (!el) return;
-    var cached = localStorage.getItem('tms_last_satellite_prediction');
-    if (!cached) {
-      el.innerHTML = '<div class="tms-empty-state">No upload prediction data yet.</div>';
-      return;
-    }
-    try {
-      var data = JSON.parse(cached);
-      el.innerHTML =
-        '<div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;">' +
-          '<span>Last Upload:</span><strong class="tms-mono">' + esc(data.timestamp) + '</strong>' +
-        '</div>' +
-        '<div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;">' +
-          '<span>Vehicles Detected:</span><strong style="color:var(--primary);">' + data.vehicleCount + '</strong>' +
-        '</div>' +
-        '<div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;">' +
-          '<span>Density:</span><strong>' + data.density + '%</strong>' +
-        '</div>' +
-        '<div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;">' +
-          '<span>Congestion:</span><strong>' + data.congestionScore + '%</strong>' +
-        '</div>' +
-        '<div style="display:flex; justify-content:space-between; padding:0.2rem 0;">' +
-          '<span>Classification:</span><span class="tms-badge ' +
-            (data.classification === 'HIGH' ? 'tms-badge--live' : (data.classification === 'MEDIUM' ? 'tms-badge--warning' : 'tms-badge--success')) + '">' +
-            esc(data.classification) + '</span>' +
-        '</div>' +
-        '<p style="font-size:0.72rem; color:var(--text-muted); line-height:1.4; margin-top:0.5rem; font-style:italic;">' + esc(data.summary) + '</p>';
-      
-      // Update Registry model inference time
-      var satTime = document.querySelector('.font-time-sat');
-      if (satTime) satTime.textContent = data.timestamp;
-    } catch (_) {
-      el.innerHTML = '<div class="tms-empty-state">No upload prediction data yet.</div>';
-    }
+    if (Date.now() - lastSatFetch < 30000) return;
+    lastSatFetch = Date.now();
+    var row = function (k, v) { return '<div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-light); padding:0.2rem 0;"><span>' + k + '</span><strong>' + v + '</strong></div>'; };
+    fetch('/api/city/satellite/hotspots?limit=1', { credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        var a = d.analyses && d.analyses[0];
+        if (!a) { el.innerHTML = '<div class="tms-empty-state">No geo-referenced satellite analysis yet.</div>'; return; }
+        el.innerHTML =
+          row('Analyzed:', esc(new Date(a.analyzedAt).toLocaleString())) +
+          row('Captured:', esc(a.capturedAt ? new Date(a.capturedAt).toLocaleString() : 'unknown')) +
+          row('Model:', esc(a.model)) +
+          row('Vehicles detected:', a.vehicleCount) +
+          row('Density:', a.density && a.density.vehiclesPerKm2 != null ? a.density.vehiclesPerKm2 + ' / km²' : '—') +
+          row('Hotspots:', (a.hotspots || []).length) +
+          '<p style="font-size:0.72rem; color:var(--text-muted); margin-top:0.5rem;">' + esc(a.label) + '</p>';
+        var satTime = document.querySelector('.font-time-sat');
+        if (satTime) satTime.textContent = new Date(a.analyzedAt).toLocaleTimeString();
+      })
+      .catch(function () { el.innerHTML = '<div class="tms-empty-state">Satellite analyses unavailable.</div>'; });
   }
 
   function renderStats(d) {

@@ -22,6 +22,7 @@
     { id: 'corridors', label: 'Emergency Corridors', implemented: true },
     { id: 'vehicles',  label: 'GPS Vehicles',     implemented: true },
     { id: 'hospitals', label: 'Hospitals (OSM)',  implemented: true },
+    { id: 'satellite', label: 'Satellite Hotspots', implemented: true },
     { id: 'rtsp',      label: 'RTSP Fleet',       implemented: false, future: true },
     { id: 'signals',   label: 'Smart Signals',    implemented: false, future: true },
     { id: 'iot',       label: 'IoT Sensors',      implemented: false, future: true },
@@ -39,6 +40,7 @@
     corridors: true,
     vehicles: true,
     hospitals: false,
+    satellite: false,
   };
 
   function TwinHistory(maxMs) {
@@ -122,10 +124,12 @@
     var zoom = center && center.source === 'cameras' ? 13 : 2;
 
     this.map = L.map(mapEl, { zoomControl: true }).setView([lat, lng], zoom);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      maxZoom: 19,
+    // CARTO basemaps now require an API key (keyless requests return an "API KEY REQUIRED" tile);
+    // Esri dark-gray canvas + its label reference layer are keyless.
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxNativeZoom: 16, maxZoom: 19,
     }).addTo(this.map);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 19 }).addTo(this.map);
 
     Object.keys(DEFAULT_LAYERS).forEach(function (id) {
       self.layerGroups[id] = L.layerGroup();
