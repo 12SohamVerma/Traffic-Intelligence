@@ -482,5 +482,50 @@ function observe(b, camId, dets, t = Date.now()) {
     delete PROVIDERS.failing; delete PROVIDERS.fixed;
   });
 
+  await test('transit: unavailable by default; GTFS static fixture; GTFS-RT protobuf decode; affected routes', async () => {
+    const path = require('path');
+    const { TransitService, decodeVehiclePositions, parseCsvLine } = require('../transit');
+    const none = new TransitService({ gtfsDir: '', rtUrl: '' });
+    assert.strictEqual(none.status().available, false);
+    assert.strictEqual(none.status().message, 'Public transport data unavailable');
+    assert.strictEqual(none.stopsNear(28.6, 77.2), null);
+    assert.deepStrictEqual(parseCsvLine('a,"b, c",""'), ['a', 'b, c', '']);
+    // TEST DATA: synthetic fixture (tests/fixtures/gtfs)
+    const t = new TransitService({ gtfsDir: path.join(__dirname, 'fixtures', 'gtfs'), rtUrl: '' });
+    await t.loadStatic();
+    assert.strictEqual(t.status().static.stops, 3);
+    const near = t.stopsNear(28.6239, 77.209, 300);
+    assert.strictEqual(near[0].id, 'S1');
+    assert.strictEqual(near[0].name, 'Test Stop, Mahadev Rd');
+    assert.deepStrictEqual(near[0].routes.map((r) => r.id), ['R1']);
+    const aff = t.affectedRoutes([{ id: 'road-cam1', name: 'Mahadev Road', lat: 28.6239, lng: 77.209 }]);
+    assert.strictEqual(aff.length, 1);
+    assert.strictEqual(aff[0].shortName, 'T1');
+    assert.strictEqual(aff[0].type, 'bus');
+    // minimal protobuf encoder for a GTFS-RT FeedMessage with one VehiclePosition
+    const varint = (n) => { const b = []; do { let x = n % 128; n = Math.floor(n / 128); if (n) x |= 128; b.push(x); } while (n); return Buffer.from(b); };
+    const key = (no, wt) => varint(no * 8 + wt);
+    const lenField = (no, buf) => Buffer.concat([key(no, 2), varint(buf.length), buf]);
+    const str = (no, s) => lenField(no, Buffer.from(s, 'utf8'));
+    const f32 = (no, v) => { const b = Buffer.alloc(4); b.writeFloatLE(v); return Buffer.concat([key(no, 5), b]); };
+    const u64 = (no, v) => Buffer.concat([key(no, 0), varint(v)]);
+    const ts = 1791400000;
+    const vp = Buffer.concat([
+      lenField(1, Buffer.concat([str(1, 'T1-1'), str(5, 'R1')])),
+      lenField(2, Buffer.concat([f32(1, 28.6241), f32(2, 77.2093), f32(5, 5)])),
+      u64(5, ts),
+      lenField(8, Buffer.concat([str(1, 'BUS-7'), str(2, 'DL1PC0007')])),
+    ]);
+    const feed = Buffer.concat([lenField(1, Buffer.concat([str(1, '2.0'), u64(3, ts)])), lenField(2, Buffer.concat([str(1, 'e1'), lenField(4, vp)]))]);
+    const d = decodeVehiclePositions(feed);
+    assert.strictEqual(d.vehicles.length, 1);
+    const v = d.vehicles[0];
+    assert.strictEqual(v.id, 'BUS-7');
+    assert.strictEqual(v.routeId, 'R1');
+    assert.ok(Math.abs(v.lat - 28.6241) < 1e-4 && Math.abs(v.lng - 77.2093) < 1e-4);
+    assert.strictEqual(v.speedKmh, 18);
+    assert.strictEqual(v.timestamp, new Date(ts * 1000).toISOString());
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

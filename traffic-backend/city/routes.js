@@ -380,6 +380,21 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
   // ----- weather -----
   app.get('/api/city/weather', (req, res) => send(res, async () => brain.weather.get()));
 
+  // ----- public transport (GTFS / GTFS-RT) -----
+  app.get('/api/city/transit', (req, res) => send(res, async () => brain.transit.status()));
+  app.get('/api/city/transit/stops', (req, res) => send(res, async () => {
+    const lat = Number(req.query.lat); const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw Object.assign(new Error('lat and lng required'), { statusCode: 400 });
+    const stops = brain.transit.stopsNear(lat, lng, Math.min(2000, Number(req.query.radius) || 500));
+    return stops == null ? { available: false, message: 'Public transport data unavailable' } : { available: true, stops };
+  }));
+  app.get('/api/city/transit/vehicles', (req, res) => send(res, async () => {
+    const v = brain.transit.vehicles();
+    const st = brain.transit.status();
+    return v == null ? { available: false, message: 'Public transport data unavailable', reason: st.realtime.reason } : { available: true, vehicles: v, feedTimestamp: st.realtime.feedTimestamp, fetchedAt: st.realtime.fetchedAt, label: 'GTFS-RT' };
+  }));
+  app.get('/api/city/transit/affected', (req, res) => send(res, async () => brain.transitAffected()));
+
   // ----- satellite geospatial intelligence -----
   const bigJson = express.json({ limit: '20mb' });
   app.post('/api/city/satellite/analyze', requireRole(OPERATOR), bigJson, (req, res) => send(res, async () => {

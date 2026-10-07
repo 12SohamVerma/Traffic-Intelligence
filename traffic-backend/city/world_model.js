@@ -186,6 +186,8 @@ class WorldModel {
   // ---------- queries ----------
   setWeatherSource(fn) { this.weatherSource = fn; }
 
+  setTransitSource(fn) { this.transitSource = fn; }
+
   snapshot() {
     const roads = this.roads_();
     const observed = roads.filter((r) => r.state && !r.state.stale);
@@ -207,6 +209,7 @@ class WorldModel {
       },
       corridors: this.corridorsRef(),
       weather: this.weatherSource ? this.weatherSource() : { available: false, message: 'Weather data unavailable' },
+      transit: this.transitSource ? this.transitSource() : { available: false, message: 'Public transport data unavailable' },
       dataState: this.dataState(observed.length, roads.length),
       sources: {
         roads: Object.values(this.roads).some((r) => r && r.source === 'openstreetmap') ? 'OpenStreetMap (ODbL)' : 'OSRM nearest / none',

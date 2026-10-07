@@ -18,6 +18,7 @@ const { CalibrationStore } = require('./lane_calibration');
 const { estimateCameraSpeed } = require('./speed_estimator');
 const { ForecastingService } = require('./forecasting');
 const { WeatherService } = require('./weather');
+const { TransitService } = require('./transit');
 const axios = require('axios');
 const { KnowledgeBase } = require('./knowledge');
 const path = require('path');
@@ -47,6 +48,7 @@ class CityBrain {
 
     this.pipeline = new CongestionPipeline();
     this.weather = new WeatherService();
+    this.transit = new TransitService();
     this.perception = new Perception({ db });
     this.calibrations = new CalibrationStore({ db });
     const root = path.join(__dirname, '..', '..');
@@ -81,6 +83,7 @@ class CityBrain {
 
     this.world.setRegistry(registry);
     this.world.setWeatherSource(() => this.weather.get());
+    this.world.setTransitSource(() => this.transit.status());
     this.rootCause.weather = () => this.weather.get();
     this.simulation.weather = () => this.weather.get();
     this.observer = new Observer({
@@ -113,6 +116,25 @@ class CityBrain {
     setInterval(() => this.forecasting.train().catch(() => {}), Number(process.env.FORECAST_RETRAIN_MS) || 30 * 60 * 1000);
     setInterval(() => this._loadReferenceData(), 6 * 3600 * 1000);
     this._initWeather();
+    this._initTransit();
+  }
+
+  _initTransit() {
+    this.transit.loadStatic().then((s) => { if (s) console.log(`[transit] GTFS static: ${s.stops.length} stops, ${s.routes.size} routes`); else if (this.transit.staticError) console.warn('[transit] GTFS static failed:', this.transit.staticError); });
+    if (this.transit.rtUrl) {
+      const tick = () => this.transit.refreshRealtime().then(() => { if (this.io) this.io.emit('transit_vehicles', { vehicles: this.transit.vehicles(), status: this.transit.status() }); }).catch(() => {});
+      tick();
+      this.transitTimer = setInterval(tick, Number(process.env.TRANSIT_RT_INTERVAL_MS) || 30000);
+    }
+  }
+
+  transitAffected() {
+    const congested = this.world.roads_().filter((r) => r.state && !r.state.stale && ['heavy', 'severe'].includes(r.state.congestionLevel))
+      .map((r) => ({ id: r.id, name: r.displayName, lat: r.lat, lng: r.lng }));
+    const routes = this.transit.affectedRoutes(congested);
+    return routes == null
+      ? { available: false, message: 'Public transport data unavailable', congestedRoads: congested.length }
+      : { available: true, congestedRoads: congested.length, routes, method: 'GTFS routes serving stops within 150 m of observed heavy/severe roads' };
   }
 
   _initWeather() {

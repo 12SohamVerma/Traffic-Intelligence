@@ -1,0 +1,4 @@
+stop_id,stop_name,stop_lat,stop_lon
+S1,"Test Stop, Mahadev Rd",28.6240,77.2091
+S2,Test Stop Two,28.6300,77.2200
+S3,Far Stop,28.7000,77.3000

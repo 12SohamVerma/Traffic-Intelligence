@@ -300,6 +300,17 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
     ok(r.data.result.summary.meanVC >= r.data.baseline.summary.meanVC);
   });
 
+  await check('public transport: explicit unavailable state or real feed', async () => {
+    const t = (await call('GET', '/api/city/transit')).data;
+    ok('available' in t && t.static && t.realtime);
+    if (!t.available) eq(t.message, 'Public transport data unavailable');
+    const v = (await call('GET', '/api/city/transit/vehicles')).data;
+    if (!v.available) eq(v.message, 'Public transport data unavailable');
+    eq((await call('GET', '/api/city/transit/stops')).status, 400);
+    const a = (await call('GET', '/api/city/transit/affected')).data;
+    ok('available' in a && typeof a.congestedRoads === 'number');
+  });
+
   await check('satellite analyze: role-gated, validated; hotspots list is labelled', async () => {
     eq((await call('POST', '/api/city/satellite/analyze', { body: {} })).status, 401, 'anonymous');
     eq((await call('POST', '/api/city/satellite/analyze', { body: {}, as: viewer })).status, 403, 'viewer');

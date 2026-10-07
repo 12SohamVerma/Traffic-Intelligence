@@ -40,11 +40,11 @@
     this.simResult = null;
     this.pickTarget = null;
     this.emOrigin = null;
-    ['events', 'corridors', 'vehicles', 'hospitals', 'satellite'].forEach(function (id) {
-      if (self.layerEnabled[id] === undefined) self.layerEnabled[id] = id !== 'hospitals' && id !== 'satellite';
+    ['events', 'corridors', 'vehicles', 'hospitals', 'satellite', 'transit'].forEach(function (id) {
+      if (self.layerEnabled[id] === undefined) self.layerEnabled[id] = ['hospitals', 'satellite', 'transit'].indexOf(id) < 0;
     });
     return baseInit.call(this).then(function () {
-      ['events', 'corridors', 'vehicles', 'hospitals', 'satellite'].forEach(function (id) {
+      ['events', 'corridors', 'vehicles', 'hospitals', 'satellite', 'transit'].forEach(function (id) {
         if (!self.layerGroups[id]) self.layerGroups[id] = L.layerGroup();
       });
       self._buildBrainBar();
@@ -109,7 +109,7 @@
       self._renderBrainBar();
       self._renderEmergencyDock();
       if (self.playbackTs == null) {
-        ['events', 'corridors', 'vehicles', 'hospitals', 'satellite', 'cctv', 'congestion'].forEach(function (id) {
+        ['events', 'corridors', 'vehicles', 'hospitals', 'satellite', 'transit', 'cctv', 'congestion'].forEach(function (id) {
           if (self.layerEnabled[id]) self._renderLayer(id);
         });
       }
@@ -316,6 +316,30 @@
           }),
         }).bindPopup('<div class="cb-pop"><strong>' + esc(v.id) + '</strong>' + UI.badge('gps') +
           '<div class="cb-note">' + (v.speedKmh != null ? v.speedKmh + ' km/h · ' : '') + 'seen ' + v.ageSec + ' s ago' + (v.stale ? ' (stale)' : '') + '</div></div>'));
+      });
+    } else if (layerId === 'transit') {
+      var tr = c.transit || {};
+      if (!tr.available) {
+        if (this.layerEnabled.transit) this._showLayerError('transit', (tr.message || 'Public transport data unavailable') + (tr.reason ? ' — ' + tr.reason : ''));
+      } else if (!this._transitFetchedAt || Date.now() - this._transitFetchedAt > 30000) {
+        this._transitFetchedAt = Date.now();
+        var center = this.map.getCenter();
+        Promise.all([
+          fetch('/api/city/transit/stops?lat=' + center.lat + '&lng=' + center.lng + '&radius=2000', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
+          fetch('/api/city/transit/vehicles', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
+        ]).then(function (res) {
+          self.transitData = { stops: res[0].stops || [], vehicles: res[1].vehicles || [] };
+          if (self.layerEnabled.transit) self._renderExtraLayer('transit');
+        }).catch(function () {});
+      }
+      var td = this.transitData || { stops: [], vehicles: [] };
+      td.stops.forEach(function (s) {
+        group.addLayer(L.circleMarker([s.lat, s.lng], { radius: 3, color: '#A78BFA', weight: 1, fillOpacity: 0.8 })
+          .bindTooltip(esc(s.name || s.id) + (s.routes && s.routes.length ? ' — ' + esc(s.routes.map(function (r) { return r.shortName || r.id; }).slice(0, 6).join(', ')) : '') + ' (GTFS)'));
+      });
+      td.vehicles.forEach(function (v) {
+        group.addLayer(L.circleMarker([v.lat, v.lng], { radius: 5, color: '#8B5CF6', weight: 2, fillColor: '#8B5CF6', fillOpacity: 0.9 })
+          .bindTooltip(esc(v.label || v.id) + (v.routeId ? ' · route ' + esc(v.routeId) : '') + (v.timestamp ? ' · ' + esc(new Date(v.timestamp).toLocaleTimeString()) : '') + ' (GTFS-RT)'));
       });
     } else if (layerId === 'satellite') {
       // geo-referenced uploads only (backend refuses to place images without bounds); refetched ≤ every 30 s

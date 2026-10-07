@@ -23,6 +23,7 @@
     { id: 'vehicles',  label: 'GPS Vehicles',     implemented: true },
     { id: 'hospitals', label: 'Hospitals (OSM)',  implemented: true },
     { id: 'satellite', label: 'Satellite Hotspots', implemented: true },
+    { id: 'transit',   label: 'Public Transport (GTFS)', implemented: true },
     { id: 'rtsp',      label: 'RTSP Fleet',       implemented: false, future: true },
     { id: 'signals',   label: 'Smart Signals',    implemented: false, future: true },
     { id: 'iot',       label: 'IoT Sensors',      implemented: false, future: true },
@@ -41,6 +42,7 @@
     vehicles: true,
     hospitals: false,
     satellite: false,
+    transit: false,
   };
 
   function TwinHistory(maxMs) {
