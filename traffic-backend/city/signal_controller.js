@@ -77,7 +77,7 @@ class HttpSignalController {
   }
 
   async sendPlan(plan) {
-    const body = { intersectionId: plan.intersectionId, planId: plan.planId, cycleSec: plan.cycleSec, offsetSec: plan.offsetSec, phases: plan.phases };
+    const body = { intersectionId: plan.intersectionId, planId: plan.planId, cycleSec: plan.cycleSec, offsetSec: plan.offsetSec, phases: plan.phases, validFrom: plan.validFrom, validUntil: plan.validUntil, reason: plan.reason };
     const { data } = await axios.post(`${this.url}/plans`, body, { headers: this.headers, timeout: 10000 });
     return { confirmed: data && data.confirmed === true && !!data.executionId, executionId: data && data.executionId, raw: data };
   }
@@ -165,6 +165,9 @@ class SignalPlanService {
       ...plan,
       reason: String(fields.reason || '').slice(0, 500),
       source: fields.source || 'operator',
+      corridorId: fields.corridorId || null,
+      validFrom: fields.validFrom || null,
+      validUntil: fields.validUntil || null,
       createdBy: by,
       createdAt: now,
       updatedAt: now,

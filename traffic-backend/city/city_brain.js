@@ -97,6 +97,7 @@ class CityBrain {
       onChange: (p) => this.io && this.io.emit('signal_plan', p),
     });
     this.world.setSignalInfo(() => this.signals.info());
+    this.corridors.registerSignals(this.signals);
     this.observer = new Observer({
       registry,
       pythonBase,
@@ -640,6 +641,9 @@ class CityBrain {
       simulation: c.simulation ? { baselineEtaSec: c.simulation.baselineEtaSec, corridorEtaSec: c.simulation.corridorEtaSec, timeSavedSec: c.simulation.timeSavedSec } : null,
       safety: c.safety ? { approvable: c.safety.approvable, checks: c.safety.checks } : null,
       progress: c.progress || null, updatedAt: c.updatedAt, createdAt: c.createdAt,
+      eta: c.eta || null,
+      signalPlans: c.signalPlans || [],
+      controller: c.controller || null,
     };
   }
 

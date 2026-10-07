@@ -249,7 +249,13 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
     return c;
   }));
   ['approve', 'activate', 'complete', 'cancel'].forEach((op) => {
-    app.post(`/api/city/corridors/:id/${op}`, requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors[op](req.params.id, userOf(req), req.body && req.body.note)));
+    app.post(`/api/city/corridors/:id/${op}`, requireRole(OPERATOR), (req, res) => send(res, () => {
+      // with a real signal controller, activation actuates field signals → same admin rule as signal-plan apply
+      if (op === 'activate' && brain.signals.info().integrated && (req.user || {}).role !== 'admin') {
+        throw Object.assign(new Error('admin role required to activate a corridor while a signal controller is integrated'), { statusCode: 403 });
+      }
+      return brain.corridors[op](req.params.id, userOf(req), req.body && req.body.note);
+    }));
   });
   // Human override: reject / modify (re-plan) / simulate (re-run) / escalate — all audited
   app.post('/api/city/corridors/:id/reject', requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors.reject(req.params.id, userOf(req), (req.body || {}).reason)));

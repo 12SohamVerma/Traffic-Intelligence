@@ -313,7 +313,10 @@
       return '<div class="cc-row"><span class="cc-mono">' + esc(k.vehicleId) + '</span><span class="cb-state cb-state--' + esc(k.state) + '">' + esc(k.state) + '</span>' +
         '<span>→ <b>' + esc(s.destination || (k.destination && k.destination.name) || '…') + '</b> <span class="cb-note">' +
         (s.distanceKm != null ? s.distanceKm + ' km · ' : '') + (s.etaSec != null ? 'ETA ' + Math.round(s.etaSec) + ' s · ' : '') + (s.intersections != null ? s.intersections + ' intersections · ' : '') +
-        (s.confidence != null ? 'confidence ' + Math.round(s.confidence * 100) + '%' : esc(s.confidenceReason || '')) + '</span></span>' +
+        (s.confidence != null ? 'confidence ' + Math.round(s.confidence * 100) + '%' : esc(s.confidenceReason || '')) +
+        (k.eta && k.eta.predictedEtaSec != null ? ' · predicted ' + k.eta.predictedEtaSec + ' s' : '') +
+        (k.eta && k.eta.actualEtaSec != null ? ' · actual ' + k.eta.actualEtaSec + ' s' + (k.eta.timeSavedSec != null ? ' (saved ' + k.eta.timeSavedSec + ' s vs model)' : ' (implausible track)') : '') +
+        ((k.signalPlans || []).length ? ' · signals: ' + k.signalPlans.map(function (p) { return p.status; }).join('/') : '') + '</span></span>' +
         '<span>' + UI.badge('recommendation') + '</span><span class="cb-row">' +
         ops.map(function (o) { return '<button type="button" class="cb-btn" data-corridor-op="' + o[0] + '" data-corridor-id="' + esc(k.corridorId) + '">' + o[1] + '</button>'; }).join('') +
         '<button type="button" class="cb-btn cb-btn--why" data-why-corridor="' + esc(k.corridorId) + '">WHY?</button></span></div>';

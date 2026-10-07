@@ -667,12 +667,17 @@
         '<dt>Est. delay</dt><dd>' + (sm.estimatedDelaySec != null ? sm.estimatedDelaySec + ' s over free-flow' : '—') + '</dd>' +
         '<dt>Confidence</dt><dd>' + (sm.confidence != null ? Math.round(sm.confidence * 100) + '% · ' : '') + esc(sm.confidenceReason || '—') + '</dd>' +
         (sim ? '<dt>Time saved</dt><dd>' + sim.timeSavedSec + ' s (SIMULATION)</dd>' : '') +
-        '<dt>Signals changed</dt><dd>' + (k.signalsChanged ? 'Yes (controller confirmed)' : 'No — RECOMMENDED, operator approval required') + '</dd>' +
+        (k.eta ? '<dt>Planned ETA</dt><dd>' + (k.eta.plannedEtaSec != null ? k.eta.plannedEtaSec + ' s' : '—') + '</dd>' +
+          '<dt>Predicted ETA</dt><dd>' + (k.eta.predictedEtaSec != null ? k.eta.predictedEtaSec + ' s · ' + esc(k.eta.predictedBasis) : 'waiting for ambulance GPS') + '</dd>' +
+          '<dt>Actual</dt><dd>' + (k.eta.actualEtaSec != null ? k.eta.actualEtaSec + ' s · ' + (k.eta.timeSavedSec != null ? 'saved ' + k.eta.timeSavedSec + ' s vs modelled no-corridor baseline' : esc(k.eta.note || 'time saved not reported')) : (k.state === 'COMPLETED' ? 'not measured (completed without GPS arrival)' : '—')) + '</dd>' : '') +
+        '<dt>Signals changed</dt><dd>' + (k.signalsChanged ? 'Yes (controller confirmed every plan)' : (k.signalPlans || []).length
+          ? 'No — ' + k.signalPlans.filter(function (p) { return p.status === 'SIMULATED'; }).length + ' SIMULATED, ' + k.signalPlans.filter(function (p) { return p.status === 'FAILED'; }).length + ' FAILED'
+          : 'No — RECOMMENDED, operator approval required') + '</dd>' +
         '</dl>' +
-        ((k.intersections || []).length ? '<table class="cb-compare" style="margin-top:0.4rem"><tr><th>Intersection</th><th>ETA</th><th>Queue/lane</th><th>Ready</th><th>Risk</th></tr>' +
+        ((k.intersections || []).length ? '<table class="cb-compare" style="margin-top:0.4rem"><tr><th>Intersection</th><th>ETA</th><th>Queue/lane</th><th>Ready</th><th>Risk</th><th>Signal</th></tr>' +
           k.intersections.map(function (i) {
             return '<tr title="' + esc(i.recommendedStrategy || '') + '"><td>' + esc(i.name) + '</td><td>' + i.etaSec + ' s</td><td>' +
-              (i.expectedQueuePcuPerLane != null ? i.expectedQueuePcuPerLane + ' PCU' : '—') + '</td><td>' + esc(i.readiness || '—') + '</td><td class="' + (i.risk === 'high' ? 'up' : '') + '">' + esc(i.risk || '—') + '</td></tr>';
+              (i.expectedQueuePcuPerLane != null ? i.expectedQueuePcuPerLane + ' PCU' : '—') + '</td><td>' + esc(i.readiness || '—') + '</td><td class="' + (i.risk === 'high' ? 'up' : '') + '">' + esc(i.risk || '—') + '</td><td>' + (i.plan && i.plan.status ? '<span class="cb-state cb-state--' + esc(i.plan.status) + '" title="' + esc(i.plan.signalPlanId || i.plan.error || '') + '">' + esc(i.plan.status) + '</span>' : '—') + '</td></tr>';
           }).join('') + '</table>' : '<div class="cb-note">No monitored intersection on this route.</div>') +
         (k.escalated ? '<div class="cb-note cb-note--warn">Escalated by ' + esc(k.escalated.by) + '</div>' : '') +
         '<div class="cb-row" style="margin-top:0.45rem">' +

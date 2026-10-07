@@ -188,7 +188,9 @@ function observe(b, camId, dets, t = Date.now()) {
     };
     c.route = { distanceKm: 3, freeFlowMin: 6.7, geometry: best.route.geometry };
     c.destination = { name: 'Test Hospital', lat: 28.6269, lng: 77.215, source: 'openstreetmap' };
-    c.intersections = best.intersections.map((i) => ({ ...i, plan: { holdSec: 25, executionMode: 'RECOMMENDATION' } }));
+    c.intersections = best.intersections.map((i) => ({ ...i, plan: { holdSec: 25, windowStartSec: 115, windowEndSec: 140, executionMode: 'RECOMMENDATION' } }));
+    const { SignalPlanService } = require('../signal_controller');
+    b.corridors.registerSignals(new SignalPlanService({ intersections: () => [{ id: 'int-cam1', cameraId: 'cam1', name: 'North - Junction A' }], simulate: (sc) => b.simulation.run(sc) }));
     c.simulation = b.corridors.simulate(best);
     assert.ok(c.simulation.timeSavedSec > 0);
     assert.strictEqual(c.simulation.crossTrafficImpact.vehicleDelaySec, null, 'unobserved cross traffic is not invented');
@@ -199,8 +201,18 @@ function observe(b, camId, dets, t = Date.now()) {
     assert.strictEqual(c.state, 'ACTIVE');
     assert.strictEqual(c.signalsChanged, false);
     assert.ok(/no signal has been changed/i.test(c.history[c.history.length - 1].note));
+    assert.strictEqual(c.signalPlans.length, 1);
+    assert.strictEqual(c.signalPlans[0].status, 'SIMULATED', 'simulation controller never EXECUTED');
+    assert.strictEqual(c.intersections[0].plan.status, 'SIMULATED');
+    assert.ok(c.intersections[0].plan.validFrom && c.intersections[0].plan.validUntil);
+    assert.strictEqual(c.eta.plannedEtaSec, c.simulation.corridorEtaSec);
+    b.corridors.onVehiclePosition('AMB-1', { lat: 28.6239, lng: 77.2090 });
+    assert.ok(c.eta.predictedEtaSec != null && c.eta.predictedBasis);
     b.corridors.onVehiclePosition('AMB-1', { lat: 28.6269, lng: 77.215 });
     assert.strictEqual(c.state, 'COMPLETED', 'arrival completes the corridor');
+    assert.ok(c.eta.actualEtaSec >= 0);
+    assert.strictEqual(c.eta.plausible, false, 'instant arrival is flagged implausible');
+    assert.strictEqual(c.eta.timeSavedSec, null, 'no time-saved claim from an implausible track');
     assert.ok(websterDelay(0.9) > websterDelay(0.1));
   });
 

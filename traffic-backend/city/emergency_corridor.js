@@ -55,6 +55,48 @@ class EmergencyCorridorService {
 
   registerController(adapter) { this.controller = adapter; }
 
+  /** Signal plans go through the SignalPlanService (simulation controller by default). */
+  registerSignals(signals) { this.signals = signals; }
+
+  _controllerInfo() {
+    const i = this.signals ? this.signals.info() : null;
+    return i && i.integrated ? { name: i.type, integrated: true } : { integrated: false, note: 'No signal-controller API configured — per-intersection plans are SIMULATED only' };
+  }
+
+  /**
+   * Time-boxed preemption plan per corridor intersection: 90 s cycle, corridor approach 73 s green,
+   * cross street 7 s minimum green, 2 × 5 s intergreen; valid from ETA − lead until ETA + hold.
+   */
+  async _issueSignalPlans(c, user) {
+    const t0 = Date.now();
+    c.signalPlans = [];
+    for (const i of c.intersections || []) {
+      try {
+        const p = this.signals.propose(i.intersectionId, {
+          cycleSec: 90,
+          phases: [{ name: 'Corridor approach (preemption)', greenSec: 73 }, { name: 'Cross street (minimum)', greenSec: 7 }],
+          reason: `Green corridor ${c.corridorId} for ${c.vehicleId}`,
+          source: 'green_corridor',
+          corridorId: c.corridorId,
+          validFrom: new Date(t0 + i.plan.windowStartSec * 1000).toISOString(),
+          validUntil: new Date(t0 + i.plan.windowEndSec * 1000).toISOString(),
+        }, user);
+        this.signals.approve(p.planId, c.approvedBy || user, `covered by corridor approval (${c.approvedBy || user})`);
+        const r = await this.signals.apply(p.planId, user);
+        i.plan.signalPlanId = r.planId;
+        i.plan.status = r.status;
+        i.plan.validFrom = r.validFrom;
+        i.plan.validUntil = r.validUntil;
+        c.signalPlans.push({ intersectionId: i.intersectionId, planId: r.planId, status: r.status, confirmed: !!(r.execution && r.execution.confirmed) });
+      } catch (err) {
+        i.plan.status = 'FAILED';
+        i.plan.error = err.message;
+        c.signalPlans.push({ intersectionId: i.intersectionId, planId: null, status: 'FAILED', error: err.message });
+      }
+    }
+    return c.signalPlans.length > 0 && c.signalPlans.every((s) => s.status === 'EXECUTED' && s.confirmed);
+  }
+
   list() { return [...this.corridors.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)); }
   get(id) { return this.corridors.get(id) || null; }
 
@@ -80,8 +122,8 @@ class EmergencyCorridorService {
       priority: Number(priority) || 1,
       origin: { lat: Number(lat), lng: Number(lng) },
       requested: { hospitalId: hospitalId || null, destination: destination || null },
-      mode: this.controller ? 'CONTROLLER' : 'RECOMMENDATION',
-      controller: this.controller ? { name: this.controller.name, integrated: true } : { integrated: false, note: 'No signal-controller API configured' },
+      mode: this._controllerInfo().integrated || this.controller ? 'CONTROLLER' : 'RECOMMENDATION',
+      controller: this.controller ? { name: this.controller.name, integrated: true } : this._controllerInfo(),
       signalsChanged: false,
       state: 'DETECTED',
       createdAt: new Date().toISOString(),
@@ -424,7 +466,21 @@ class EmergencyCorridorService {
     if (!c) return null;
     this._requireState(c, ['APPROVED']);
     c.activatedBy = user;
-    if (this.controller) {
+    const now = Date.now();
+    c.eta = {
+      plannedEtaSec: c.simulation ? c.simulation.corridorEtaSec : null,
+      baselineEtaSec: c.simulation ? c.simulation.baselineEtaSec : null,
+      activatedAt: new Date(now).toISOString(),
+      plannedArrivalAt: c.simulation ? new Date(now + c.simulation.corridorEtaSec * 1000).toISOString() : null,
+      predictedEtaSec: null,
+      predictedBasis: null,
+      actualEtaSec: null,
+      timeSavedSec: null,
+      timeSavedBasis: 'actual travel time vs modelled no-corridor baseline (Webster/BPR estimate)',
+    };
+    if (this.signals) {
+      c.signalsChanged = await this._issueSignalPlans(c, user);
+    } else if (this.controller) {
       try {
         const res = await this.controller.applyCorridor(c);
         c.controllerResponses = res.responses || [];
@@ -434,9 +490,12 @@ class EmergencyCorridorService {
         c.signalsChanged = false;
       }
     }
+    const simulatedPlans = (c.signalPlans || []).filter((s) => s.status === 'SIMULATED').length;
     this._transition(c, 'ACTIVE', c.signalsChanged
-      ? 'Controller confirmed corridor'
-      : 'Corridor plan published to operators — RECOMMENDATION mode, no signal has been changed');
+      ? 'Controller confirmed every intersection plan'
+      : simulatedPlans
+        ? `Corridor active — ${simulatedPlans} intersection plan(s) SIMULATED (no controller); no signal has been changed`
+        : 'Corridor plan published to operators — RECOMMENDATION mode, no signal has been changed');
     this.audit(user, 'corridor_activate', c.corridorId);
     return c;
   }
@@ -474,8 +533,29 @@ class EmergencyCorridorService {
         updatedAt: new Date().toISOString(),
       };
       if (c.progress.offRoute) c.progress.recommendation = 'Ambulance is off the planned route — re-plan corridor';
+      if (c.state === 'ACTIVE' && c.eta && c.eta.activatedAt) {
+        const elapsed = (Date.now() - Date.parse(c.eta.activatedAt)) / 1000;
+        const totalM = polylineLength(line);
+        const remainingM = Math.max(0, totalM - hit.along);
+        if (hit.along >= 300 && elapsed > 0) {
+          c.eta.predictedEtaSec = Math.round(elapsed + remainingM * (elapsed / hit.along));
+          c.eta.predictedBasis = `observed pace over ${Math.round(hit.along)} m`;
+        } else if (c.eta.plannedEtaSec != null && totalM > 0) {
+          c.eta.predictedEtaSec = Math.round(elapsed + c.eta.plannedEtaSec * (remainingM / totalM));
+          c.eta.predictedBasis = 'planned pace (less than 300 m driven)';
+        }
+      }
       if (c.destination && haversine(pos, c.destination) <= ARRIVAL_RADIUS_M && c.state === 'ACTIVE') {
-        this._transition(c, 'COMPLETED', `Arrived at ${c.destination.name}`);
+        if (c.eta && c.eta.activatedAt) {
+          c.eta.actualEtaSec = Math.round((Date.now() - Date.parse(c.eta.activatedAt)) / 1000);
+          c.eta.arrivedAt = new Date().toISOString();
+          const freeFlowSec = c.route && c.route.freeFlowMin ? c.route.freeFlowMin * 60 : null;
+          // faster than half of free-flow travel time is physically implausible (GPS jump / replayed track)
+          c.eta.plausible = freeFlowSec == null || c.eta.actualEtaSec >= 0.5 * freeFlowSec;
+          if (!c.eta.plausible) c.eta.note = `actual ${c.eta.actualEtaSec} s < 50 % of free-flow ${Math.round(freeFlowSec)} s — time saved not reported`;
+          if (c.eta.baselineEtaSec != null && c.eta.plausible) c.eta.timeSavedSec = c.eta.baselineEtaSec - c.eta.actualEtaSec;
+        }
+        this._transition(c, 'COMPLETED', `Arrived at ${c.destination.name}${c.eta && c.eta.actualEtaSec != null ? ` in ${c.eta.actualEtaSec} s (planned ${c.eta.plannedEtaSec} s)` : ''}`);
       } else {
         this.persist(c);
         this.onChange(c);
