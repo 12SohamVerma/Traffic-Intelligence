@@ -298,6 +298,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="/public/js/three-particles.js"></script>
   <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/live-socket.js"></script>
   <script src="/public/js/why-panel.js"></script>
   <script src="/public/js/data-policy.js"></script>
   <script src="/public/js/geo-config.js"></script>
@@ -648,7 +649,8 @@
       });
 
       refreshCombined();
-      pollTimer = setInterval(refreshCombined, 4000);
+      if (window.TMSLive) window.TMSLive.refreshOn(refreshCombined, { events: ['combined_frame'], minIntervalMs: 4000, fallbackMs: 4000 });
+      else pollTimer = setInterval(refreshCombined, 4000);
       setInterval(refreshHealth, 15000);
     }
 

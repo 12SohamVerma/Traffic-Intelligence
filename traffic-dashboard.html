@@ -208,6 +208,7 @@
   </main>
 
   <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/live-socket.js"></script>
   <script src="/public/js/data-state-badge.js"></script>
   <script src="/public/js/data-policy.js"></script>
   <script src="/public/js/auth.js"></script>
@@ -272,8 +273,9 @@
         if (res.ok && res.data) renderCombined(res.data);
       });
     }
-    load();
-    setInterval(load, 5000);
+    // Socket.IO push with polling fallback
+    if (window.TMSLive) window.TMSLive.frames(renderCombined, { fallbackMs: 5000 });
+    else { load(); setInterval(load, 5000); }
   })();
   </script>
 </body>

@@ -188,7 +188,9 @@
       document.getElementById('csRole').textContent = S.role === 'admin' ? '' : '(read-only: admin role required to change)';
     });
     loadCams().then(function () { if (S.cams[0]) select(S.cams[0].id); });
-    setInterval(loadCams, 15000);
+    // camera status is pushed (camera_status); slow poll as a fallback
+    if (global.TMSLive) global.TMSLive.refreshOn(loadCams, { events: ['camera_status'], minIntervalMs: 1000, fallbackMs: 15000 });
+    else setInterval(loadCams, 15000);
   }
 
   global.TMSCameraSetup = { init: init };

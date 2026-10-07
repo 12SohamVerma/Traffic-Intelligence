@@ -775,7 +775,12 @@
   DigitalTwin.prototype._startPolling = function () {
     var self = this;
     this._poll();
-    this.pollTimer = setInterval(function () { self._poll(); }, 4000);
+    if (global.TMSLive) {
+      // push-triggered refresh (throttled to 4 s); 4 s polling only while the socket is down
+      global.TMSLive.refreshOn(function () { self._poll(); }, { events: ['combined_frame', 'city_event', 'corridor_update', 'signal_plan', 'camera_status'], minIntervalMs: 4000, fallbackMs: 4000 });
+    } else {
+      this.pollTimer = setInterval(function () { self._poll(); }, 4000);
+    }
   };
 
   DigitalTwin.prototype._bindLayerToggles = function () {

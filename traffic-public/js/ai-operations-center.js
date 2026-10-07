@@ -738,6 +738,8 @@
     initAgentGraph();
     initFlowAnimation();
     
+    // Socket.IO combined_frame push (same payload as /api/ai/combined); polling only while the socket is down
+    if (global.TMSLive) return global.TMSLive.frames(render, { fallbackMs: 5000 });
     function load() {
       return TMSApi.ai.combined().then(function (res) {
         if (res.ok) render(res.data);

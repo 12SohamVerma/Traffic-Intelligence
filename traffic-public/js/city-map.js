@@ -773,7 +773,10 @@
       initMap(options.mapId || 'map', center);
       bindControls();
       return loadData().then(function () {
-        if (options.poll !== false) setInterval(loadData, 5000);
+        if (options.poll !== false) {
+          if (global.TMSLive) global.TMSLive.refreshOn(loadData, { events: ['combined_frame', 'city_event', 'camera_status'], minIntervalMs: 5000, fallbackMs: 5000 });
+          else setInterval(loadData, 5000);
+        }
         var params = new URLSearchParams(global.location.search || '');
         var nav = params.get('nav');
         if (nav) {
