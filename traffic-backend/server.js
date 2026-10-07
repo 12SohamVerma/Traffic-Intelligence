@@ -757,7 +757,7 @@ function getAgentInput() {
     eventEntities,
     corridors: city.corridors,
     dataState: city.dataState,
-    controllerIntegrated: false,
+    controllerIntegrated: brain.signals.info().integrated === true,
     simulateNetwork: (scenario) => brain.simulation.runNetwork(scenario),
     divertTargetFor: (camId) => {
       const from = CAMERAS.find((c) => c.id === camId);

@@ -126,7 +126,7 @@ class WorldModel {
       place: this.places[cameraId] || null,
       roadIds: [`road-${cameraId}`],
       // No traffic-signal controller integration exists in this deployment.
-      controller: { integrated: false, type: null, note: 'No signal-controller API configured; actions are recommendations only.' },
+      controller: this._controller(),
     };
   }
 
@@ -188,6 +188,14 @@ class WorldModel {
 
   setTransitSource(fn) { this.transitSource = fn; }
 
+  setSignalInfo(fn) { this.signalInfo = fn; }
+
+  _controller() {
+    const i = this.signalInfo ? this.signalInfo() : null;
+    if (!i || !i.integrated) return { integrated: false, type: i ? i.type : null, note: 'No signal-controller API configured; plans are recommended/simulated only, never actuated.' };
+    return { integrated: true, type: i.type, note: 'Plans are EXECUTED only after controller confirmation.' };
+  }
+
   snapshot() {
     const roads = this.roads_();
     const observed = roads.filter((r) => r.state && !r.state.stale);
@@ -204,8 +212,8 @@ class WorldModel {
       hospitals: this.hospitals.data || [],
       infrastructure: {
         cameras: this.cameras.length,
-        signalControllers: [],
-        note: 'No traffic-signal controller integration; corridor and signal actions are recommendation/simulation only.',
+        signalControllers: this._controller().integrated ? [this._controller()] : [],
+        note: this._controller().integrated ? 'Signal controller integrated: EXECUTED only on controller confirmation.' : 'No traffic-signal controller integration; corridor and signal actions are recommendation/simulation only.',
       },
       corridors: this.corridorsRef(),
       weather: this.weatherSource ? this.weatherSource() : { available: false, message: 'Weather data unavailable' },

@@ -172,6 +172,14 @@ function initTables() {
       provenance TEXT,
       json TEXT
     )`);
+    db.run(`CREATE TABLE IF NOT EXISTS signal_plans (
+      plan_id TEXT PRIMARY KEY,
+      intersection_id TEXT,
+      status TEXT,
+      created_at TEXT,
+      updated_at TEXT,
+      json TEXT
+    )`);
     db.run(`CREATE TABLE IF NOT EXISTS satellite_analyses (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       timestamp TEXT,

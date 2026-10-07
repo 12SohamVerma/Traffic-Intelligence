@@ -108,8 +108,15 @@
       route: function (from, to, strategy) {
         return request('/api/city/route?from=' + from.lng + ',' + from.lat + '&to=' + to.lng + ',' + to.lat + '&strategy=' + encodeURIComponent(strategy || 'fastest'));
       },
-      simulate: function (scenario, baselineOverride) {
-        return request('/api/city/simulate', { method: 'POST', body: { scenario: scenario, baselineOverride: baselineOverride } });
+      simulate: function (scenario, baselineOverride, engine) {
+        return request('/api/city/simulate', { method: 'POST', body: { scenario: scenario, baselineOverride: baselineOverride, engine: engine } });
+      },
+      signals: function () { return request('/api/city/signals'); },
+      signalState: function (id) { return request('/api/city/signals/' + encodeURIComponent(id)); },
+      proposeSignalPlan: function (id, plan) { return request('/api/city/signals/' + encodeURIComponent(id) + '/plans', { method: 'POST', body: plan }); },
+      signalPlanAction: function (planId, action, body) { return request('/api/city/signal-plans/' + encodeURIComponent(planId) + '/' + action, { method: 'POST', body: body || {} }); },
+      simulationEngines: function () {
+        return request('/api/city/simulate/engines');
       },
       hospitals: function (lat, lng, n) {
         return request('/api/city/hospitals' + (lat != null ? '?lat=' + lat + '&lng=' + lng + '&n=' + (n || 5) : ''));

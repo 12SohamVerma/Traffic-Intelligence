@@ -160,6 +160,9 @@
 .cb-state--APPROVED { color: var(--primary); background: var(--primary-light); }
 .cb-state--ACTIVE { color: var(--success); background: var(--success-light); }
 .cb-state--FAILED, .cb-state--CANCELLED { color: var(--danger); background: var(--danger-light); }
+.cb-state--RECOMMENDED { color: var(--text-secondary); background: var(--bg-subtle); }
+.cb-state--EXECUTED { color: var(--success); background: var(--success-light); }
+.cb-state--REJECTED { color: var(--text-muted); background: transparent; text-decoration: line-through; }
 .cb-steps { display: flex; gap: 2px; margin: 0.4rem 0; }
 .cb-steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--bg-elevated); }
 .cb-steps span.is-done { background: var(--accent-cyan); }

@@ -311,6 +311,33 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
     ok('available' in a && typeof a.congestedRoads === 'number');
   });
 
+  await check('simulation engines: deterministic available, SUMO reported honestly', async () => {
+    const e = (await call('GET', '/api/city/simulate/engines')).data.engines;
+    ok(e.find((x) => x.name === 'deterministic-bpr').available);
+    const sumo = e.find((x) => x.name === 'sumo');
+    ok(sumo && (sumo.available ? sumo.binary : sumo.message === 'SUMO not installed'));
+    const r = await call('POST', '/api/city/simulate', { body: { engine: 'sumo', scenario: { type: 'close_road', params: { cameraId: 'cam1' } } }, as: op });
+    ok([400, 409].includes(r.status), 'unsupported scenario or not installed');
+  });
+
+  await check('signal plans: role-gated lifecycle, simulation controller → SIMULATED (never EXECUTED)', async () => {
+    const info = (await call('GET', '/api/city/signals')).data;
+    ok(info.controller && info.intersections.length);
+    const id = info.intersections[0].id;
+    const body = { cycleSec: 90, phases: [{ name: 'Main', greenSec: 45 }, { name: 'Side', greenSec: 35 }], reason: 'itest' };
+    eq((await call('POST', '/api/city/signals/' + id + '/plans', { body, as: viewer })).status, 403, 'viewer');
+    eq((await call('POST', '/api/city/signals/' + id + '/plans', { body: { ...body, cycleSec: 20 }, as: op })).status, 400, 'unsafe');
+    const p = (await call('POST', '/api/city/signals/' + id + '/plans', { body, as: op })).data.plan;
+    eq(p.status, 'RECOMMENDED');
+    eq((await call('POST', '/api/city/signal-plans/' + p.planId + '/apply', { as: op })).status, 403, 'operator cannot apply');
+    eq((await call('POST', '/api/city/signal-plans/' + p.planId + '/approve', { as: op })).data.plan.status, 'APPROVED');
+    const applied = (await call('POST', '/api/city/signal-plans/' + p.planId + '/apply', { as: admin })).data.plan;
+    if (!info.controller.integrated) { eq(applied.status, 'SIMULATED'); eq(applied.execution.confirmed, false); }
+    const st = (await call('GET', '/api/city/signals/' + id)).data;
+    ok(st.plans.some((x) => x.planId === p.planId));
+    if (!info.controller.integrated) eq(st.activePlan, null, 'no controller-confirmed plan');
+  });
+
   await check('satellite analyze: role-gated, validated; hotspots list is labelled', async () => {
     eq((await call('POST', '/api/city/satellite/analyze', { body: {} })).status, 401, 'anonymous');
     eq((await call('POST', '/api/city/satellite/analyze', { body: {}, as: viewer })).status, 403, 'viewer');

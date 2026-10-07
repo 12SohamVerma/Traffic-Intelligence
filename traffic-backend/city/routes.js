@@ -220,14 +220,15 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
   // ----- simulation -----
   app.post('/api/city/simulate', (req, res) => send(res, async () => {
     const b = req.body || {};
-    const out = await brain.simulation.run(b.scenario, { baselineOverride: b.baselineOverride });
+    const out = await brain.simProviders.run(b.engine || 'deterministic', b.scenario, { baselineOverride: b.baselineOverride });
     out.label = 'SIMULATION';
     if (brain.db) {
       brain.db.dbRun('INSERT INTO simulation_results (timestamp, scenario_type, requested_by, provenance, json) VALUES (?, ?, ?, ?, ?)',
-        [new Date().toISOString(), b.scenario.type, userOf(req), out.provenance || 'derived', JSON.stringify({ scenario: out.scenario, delta: out.delta, notes: out.notes })]).catch(() => {});
+        [new Date().toISOString(), b.scenario.type, userOf(req), out.provenance || 'derived', JSON.stringify({ engine: out.engine, scenario: out.scenario, delta: out.delta, summary: out.summary, notes: out.notes })]).catch(() => {});
     }
     return out;
   }));
+  app.get('/api/city/simulate/engines', (req, res) => send(res, async () => ({ engines: brain.simProviders.engines() })));
   app.get('/api/city/simulate/history', (req, res) => send(res, async () => ({
     results: brain.db ? (await brain.db.dbQuery('SELECT id, timestamp, scenario_type, requested_by, provenance, json FROM simulation_results ORDER BY id DESC LIMIT ?', [Math.min(100, Number(req.query.limit) || 20)]))
       .map((r) => ({ ...r, json: undefined, ...JSON.parse(r.json) })) : [],
@@ -376,6 +377,18 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
       return res.status(502).json({ error: 'AI detection failed: ' + err.message });
     }
   });
+
+  // ----- signal controller / signal plans -----
+  app.get('/api/city/signals', (req, res) => send(res, async () => ({
+    controller: brain.signals.info(),
+    intersections: brain.world.intersections().map((i) => ({ id: i.id, name: i.name, cameraId: i.cameraId, lat: i.lat, lng: i.lng })),
+  })));
+  app.get('/api/city/signals/:id', (req, res) => send(res, async () => brain.signals.state(req.params.id)));
+  app.post('/api/city/signals/:id/plans', requireRole(OPERATOR), (req, res) => send(res, async () => ({ plan: brain.signals.propose(req.params.id, req.body || {}, userOf(req)) })));
+  app.get('/api/city/signal-plans/:planId', (req, res) => send(res, async () => brain.signals.executionStatus(req.params.planId)));
+  app.post('/api/city/signal-plans/:planId/approve', requireRole(OPERATOR), (req, res) => send(res, async () => ({ plan: brain.signals.approve(req.params.planId, userOf(req), (req.body || {}).note) })));
+  app.post('/api/city/signal-plans/:planId/reject', requireRole(OPERATOR), (req, res) => send(res, async () => ({ plan: brain.signals.reject(req.params.planId, userOf(req), (req.body || {}).note) })));
+  app.post('/api/city/signal-plans/:planId/apply', requireRole(['admin']), (req, res) => send(res, async () => ({ plan: await brain.signals.apply(req.params.planId, userOf(req)) })));
 
   // ----- weather -----
   app.get('/api/city/weather', (req, res) => send(res, async () => brain.weather.get()));

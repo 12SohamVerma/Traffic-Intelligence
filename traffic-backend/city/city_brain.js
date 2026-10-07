@@ -19,6 +19,8 @@ const { estimateCameraSpeed } = require('./speed_estimator');
 const { ForecastingService } = require('./forecasting');
 const { WeatherService } = require('./weather');
 const { TransitService } = require('./transit');
+const { SimulationProviders } = require('./sim_providers');
+const { SignalPlanService } = require('./signal_controller');
 const axios = require('axios');
 const { KnowledgeBase } = require('./knowledge');
 const path = require('path');
@@ -86,6 +88,15 @@ class CityBrain {
     this.world.setTransitSource(() => this.transit.status());
     this.rootCause.weather = () => this.weather.get();
     this.simulation.weather = () => this.weather.get();
+    this.simProviders = new SimulationProviders(this.simulation);
+    this.signals = new SignalPlanService({
+      intersections: () => this.world.intersections(),
+      simulate: (scenario) => this.simulation.run(scenario),
+      db,
+      audit: (user, action, id) => this.audit(user, action, id),
+      onChange: (p) => this.io && this.io.emit('signal_plan', p),
+    });
+    this.world.setSignalInfo(() => this.signals.info());
     this.observer = new Observer({
       registry,
       pythonBase,
@@ -107,6 +118,7 @@ class CityBrain {
       if (cam && !cam.removed && !this.world.roads[cam.id]) this._loadReferenceData();
     });
     await this._restore();
+    await this.signals.load();
     if (process.env.CITY_OBSERVER !== 'off') this.observer.start();
     this._loadReferenceData();
     setInterval(() => this.events.sweep(), 30000);

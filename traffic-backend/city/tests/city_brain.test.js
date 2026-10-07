@@ -527,5 +527,82 @@ function observe(b, camId, dets, t = Date.now()) {
     assert.strictEqual(v.timestamp, new Date(ts * 1000).toISOString());
   });
 
+  await test('simulation providers: deterministic always; SUMO availability detected; SUMO run when installed', async () => {
+    const { SimulationProviders, SumoProvider } = require('../sim_providers');
+    // TEST DATA: declared baseline (operator-supplied) for two roads
+    const world = { cameras: [{ id: 'cam1', lat: 28.62, lng: 77.2 }, { id: 'cam2', lat: 28.63, lng: 77.21 }], road: (id) => ({ displayName: 'Road ' + id, lanes: 2, highway: 'primary' }) };
+    const engine = new SimulationEngine({ world, pipeline: { get: () => null }, corridors: { list: () => [] } });
+    const override = [{ cameraId: 'cam1', pcu: 12, capacityPcu: 16, lanes: 2 }, { cameraId: 'cam2', pcu: 6, capacityPcu: 16, lanes: 2 }];
+    const sp = new SimulationProviders(engine);
+    const det = await sp.run('deterministic', { type: 'incident', params: { cameraId: 'cam1', lanesBlocked: 1 } }, { baselineOverride: override });
+    assert.strictEqual(det.engine, 'deterministic-bpr');
+    const saved = { SUMO_HOME: process.env.SUMO_HOME, SUMO_BINARY: process.env.SUMO_BINARY, PATH: process.env.PATH };
+    process.env.SUMO_HOME = ''; process.env.SUMO_BINARY = ''; process.env.PATH = '';
+    const missing = new SumoProvider(engine);
+    Object.assign(process.env, saved);
+    assert.strictEqual(missing.availability().available, false);
+    assert.strictEqual(missing.availability().message, 'SUMO not installed');
+    await assert.rejects(() => missing.run({ type: 'incident', params: {} }), /SUMO not installed/);
+    const real = new SumoProvider(engine);
+    if (!real.availability().available) { console.log('     (SUMO not installed — live SUMO run skipped)'); return; }
+    await assert.rejects(() => real.run({ type: 'close_road', params: { cameraId: 'cam1' } }, { baselineOverride: override }), /supports/);
+    const r = await real.run({ type: 'incident', params: { cameraId: 'cam1', lanesBlocked: 1 } }, { baselineOverride: override });
+    assert.strictEqual(r.engine, 'sumo');
+    const cam1 = r.roads.find((x) => x.cameraId === 'cam1');
+    const cam2 = r.roads.find((x) => x.cameraId === 'cam2');
+    assert.ok(cam1.baseline.meanTimeInSystemSec > 0 && cam1.scenario.meanTimeInSystemSec > cam1.baseline.meanTimeInSystemSec, 'closed lane increases time in system');
+    assert.ok(r.summary.scenarioVehicleHours > r.summary.baselineVehicleHours, 'queued vehicles counted');
+    assert.ok(Math.abs(cam2.deltaTravelTimeSec) < 1, 'untouched road unchanged (same seed)');
+  });
+
+  await test('signal plans: safety validation; simulation controller never EXECUTED; HTTP EXECUTED only on confirmation', async () => {
+    const { SignalPlanService, validatePlan, HttpSignalController } = require('../signal_controller');
+    const http = require('http');
+    const intersections = () => [{ id: 'int-cam1', cameraId: 'cam1', name: 'J1' }];
+    const good = { cycleSec: 90, phases: [{ name: 'NS', greenSec: 45 }, { name: 'EW', greenSec: 35 }] }; // 45+35+2*5 = 90
+    assert.deepStrictEqual(validatePlan(good), []);
+    assert.ok(validatePlan({ cycleSec: 90, phases: [{ name: 'NS', greenSec: 5 }, { name: 'EW', greenSec: 75 }] }).some((e) => /green/.test(e)));
+    assert.ok(validatePlan({ cycleSec: 90, phases: [{ name: 'NS', greenSec: 40 }, { name: 'EW', greenSec: 30 }] }).some((e) => /cycle/.test(e)));
+    const audits = [];
+    const sim = new SignalPlanService({ intersections, simulate: async () => ({ delta: { meanVC: -0.1 }, notes: ['x'], method: 'bpr' }), audit: (u, a, id) => audits.push(a) });
+    assert.throws(() => sim.propose('int-cam1', { cycleSec: 300, phases: [] }, 'op'), /unsafe/);
+    const p = sim.propose('int-cam1', { ...good, reason: 'test' }, 'op');
+    assert.strictEqual(p.status, 'RECOMMENDED');
+    await assert.rejects(() => sim.apply(p.planId, 'admin'), /APPROVED/);
+    sim.approve(p.planId, 'op');
+    const done = await sim.apply(p.planId, 'admin');
+    assert.strictEqual(done.status, 'SIMULATED');
+    assert.strictEqual(done.execution.confirmed, false);
+    assert.ok(done.simulation.available && done.simulation.greenRatio === 0.5);
+    assert.ok(audits.includes('signal_plan_simulated') && !audits.includes('signal_plan_executed'));
+
+    // TEST DATA: fake controller gateway — first plan confirmed, second not confirmed
+    let n = 0;
+    const srv = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.method === 'POST' && req.url === '/plans') { n += 1; return res.end(JSON.stringify(n === 1 ? { confirmed: true, executionId: 'X1' } : { confirmed: false })); }
+        if (req.url === '/executions/X1') return res.end(JSON.stringify({ confirmed: true, state: 'running' }));
+        res.statusCode = 404; res.end('{}');
+      });
+    });
+    await new Promise((r) => srv.listen(0, r));
+    const ctl = new HttpSignalController({ url: 'http://127.0.0.1:' + srv.address().port });
+    const svc = new SignalPlanService({ controller: ctl, intersections, simulate: null });
+    const a = svc.propose('int-cam1', good, 'op'); svc.approve(a.planId, 'op');
+    const ea = await svc.apply(a.planId, 'admin');
+    assert.strictEqual(ea.status, 'EXECUTED');
+    assert.strictEqual(ea.execution.executionId, 'X1');
+    const b = svc.propose('int-cam1', good, 'op'); svc.approve(b.planId, 'op');
+    const eb = await svc.apply(b.planId, 'admin');
+    assert.strictEqual(eb.status, 'FAILED', 'unconfirmed plan is never EXECUTED');
+    srv.close();
+    const down = new SignalPlanService({ controller: new HttpSignalController({ url: 'http://127.0.0.1:1' }), intersections });
+    const c = down.propose('int-cam1', good, 'op'); down.approve(c.planId, 'op');
+    assert.strictEqual((await down.apply(c.planId, 'admin')).status, 'FAILED');
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

@@ -147,6 +147,7 @@
       '<div class="cb-loop" id="cbLoop">' + LOOP.map(function (s) { return '<span data-stage="' + s + '">' + s + '</span>'; }).join('<i>›</i>') + '</div>' +
       '<div class="cb-datastate"><span id="cbDataBadge">' + UI.badge('none') + '</span><span id="cbDataText">' + EMPTY + '</span>' +
       '<button type="button" class="cb-btn" id="cbBtnEmergency">Emergency</button>' +
+      '<button type="button" class="cb-btn" id="cbBtnSignals">Signals</button>' +
       '<button type="button" class="cb-btn" id="cbBtnSim">What-if</button></div>';
     host.appendChild(bar);
     bar.querySelectorAll('[data-mode]').forEach(function (b) {
@@ -158,6 +159,7 @@
     });
     document.getElementById('cbBtnEmergency').addEventListener('click', function () { self._toggleDock('cbDockEmergency'); });
     document.getElementById('cbBtnSim').addEventListener('click', function () { self.setMode('SIMULATION'); });
+    document.getElementById('cbBtnSignals').addEventListener('click', function () { self._toggleDock('cbDockSignals'); if (document.getElementById('cbDockSignals').classList.contains('is-open')) self._loadSignals(); });
   };
 
   P._renderBrainBar = function () {
@@ -194,6 +196,7 @@
     document.getElementById('cbHorizon').classList.toggle('is-on', mode === 'PREDICTED');
     var simDock = document.getElementById('cbDockSim');
     if (simDock) simDock.classList.toggle('is-open', mode === 'SIMULATION');
+    if (mode === 'SIMULATION') ['cbDockEmergency', 'cbDockSignals'].forEach(function (x) { var o = document.getElementById(x); if (o) o.classList.remove('is-open'); });
     this._renderBrainBar();
     if (mode === 'PREDICTED') this._loadPredictions();
     else this._renderLayer('congestion');
@@ -455,13 +458,30 @@
     sim.id = 'cbDockSim';
     sim.innerHTML =
       '<div class="cb-hud__title">Simulate what-if ' + UI.badge('simulation') + '</div>' +
+      '<div class="cb-field">Engine<select id="cbSimEngine"><option value="deterministic">Deterministic (BPR)</option><option value="sumo" disabled>SUMO (checking…)</option></select></div>' +
       '<div class="cb-field">Scenario<select id="cbSimType">' +
       '<option value="close_road">Close road</option><option value="incident">Create incident</option><option value="surge">Traffic surge</option>' +
-      '<option value="signal_strategy">Signal strategy</option><option value="diversion">Diversion</option><option value="ambulance">Ambulance emergency</option></select></div>' +
+      '<option value="signal_strategy">Signal strategy</option><option value="diversion">Diversion</option><option value="ambulance">Ambulance emergency</option><option value="weather">Weather (current or what-if)</option></select></div>' +
       '<div id="cbSimParams"></div>' +
       '<button type="button" class="cb-btn cb-btn--primary" id="cbSimRun">Run simulation</button>' +
       '<div id="cbSimOut" style="margin-top:0.6rem"></div>';
     host.appendChild(sim);
+
+    var sig = document.createElement('section');
+    sig.className = 'cb-dock cb-hud';
+    sig.id = 'cbDockSignals';
+    sig.innerHTML =
+      '<div class="cb-hud__title">Signal plans ' + UI.badge('recommendation') + '</div>' +
+      '<div id="cbSigCtl"></div>' +
+      '<div class="cb-field">Intersection<select id="cbSigInt"></select></div>' +
+      '<div class="cb-card"><div class="cb-row"><div class="cb-field">Main green (s)<input id="cbSigG1" type="number" value="45" min="7" max="150"></div>' +
+      '<div class="cb-field">Cross green (s)<input id="cbSigG2" type="number" value="35" min="7" max="150"></div></div>' +
+      '<div class="cb-field">Reason<input id="cbSigReason" placeholder="e.g. queue on main approach"></div>' +
+      '<button type="button" class="cb-btn cb-btn--primary" id="cbSigPropose">Recommend plan</button><div class="cb-note" id="cbSigMsg"></div></div>' +
+      '<div id="cbSigPlans"></div>';
+    host.appendChild(sig);
+    document.getElementById('cbSigInt').addEventListener('change', function () { self._loadSignalState(); });
+    document.getElementById('cbSigPropose').addEventListener('click', function () { self._proposeSignalPlan(); });
 
     document.getElementById('cbEmPick').addEventListener('click', function () { self.pickTarget = 'em'; document.getElementById('cbEmOrigin').textContent = 'Click the map…'; });
     document.getElementById('cbEmGps').addEventListener('click', function () {
@@ -472,6 +492,14 @@
     document.getElementById('cbSimType').addEventListener('change', function () { self._renderSimParams(); });
     document.getElementById('cbSimRun').addEventListener('click', function () { self._runSimulation(); });
     this._renderSimParams();
+    api().simulationEngines().then(function (res) {
+      var opt = document.querySelector('#cbSimEngine option[value="sumo"]');
+      var sumo = res.ok && res.data && (res.data.engines || []).filter(function (e) { return e.name === 'sumo'; })[0];
+      if (!opt) return;
+      opt.disabled = !(sumo && sumo.available);
+      opt.textContent = sumo && sumo.available ? 'SUMO (' + (sumo.version || 'installed') + ')' : 'SUMO — not installed';
+      opt.title = sumo && sumo.available ? 'Supports: ' + (sumo.scenarios || []).join(', ') : ((sumo && sumo.reason) || '');
+    });
 
     document.addEventListener('click', function (e) {
       var t = e.target.closest ? e.target.closest('[data-corridor-op],[data-why-road],[data-why-event],[data-why-corridor],[data-why-decision]') : null;
@@ -484,7 +512,75 @@
   P._toggleDock = function (id) {
     var el = document.getElementById(id);
     if (el) el.classList.toggle('is-open');
-    if (id === 'cbDockEmergency' && el.classList.contains('is-open')) document.getElementById('cbDockSim').classList.remove('is-open');
+    if (el && el.classList.contains('is-open')) {
+      ['cbDockEmergency', 'cbDockSim', 'cbDockSignals'].filter(function (x) { return x !== id; }).forEach(function (x) {
+        var o = document.getElementById(x); if (o) o.classList.remove('is-open');
+      });
+    }
+  };
+
+  // ---------- signal plans (RECOMMENDED → APPROVED → SIMULATED | EXECUTED) ----------
+  P._loadSignals = function () {
+    var self = this;
+    var el = document.getElementById('cbSigPlans');
+    api().signals().then(function (res) {
+      if (!res.ok) { el.innerHTML = '<div class="cb-note cb-note--warn">Signals unavailable</div>'; return; }
+      var d = res.data;
+      self.signalInfo = d;
+      var c = d.controller;
+      document.getElementById('cbSigCtl').innerHTML = c.integrated
+        ? '<span class="cb-badge cb-badge--live">CONTROLLER: ' + esc(c.type) + '</span><div class="cb-note">EXECUTED only after controller confirmation.</div>'
+        : UI.badge('simulation') + '<div class="cb-note cb-note--warn">No signal controller integrated — approved plans are simulated, never sent to the field.</div>';
+      var sel = document.getElementById('cbSigInt');
+      var cur = sel.value;
+      sel.innerHTML = d.intersections.map(function (i) { return '<option value="' + esc(i.id) + '">' + esc(i.name) + '</option>'; }).join('');
+      if (cur) sel.value = cur;
+      self._loadSignalState();
+    });
+  };
+
+  P._loadSignalState = function () {
+    var self = this;
+    var id = document.getElementById('cbSigInt').value;
+    var list = document.getElementById('cbSigPlans');
+    if (!id) { list.innerHTML = '<div class="tms-empty-state">' + EMPTY + '</div>'; return; }
+    api().signalState(id).then(function (res) {
+      if (!res.ok) { list.innerHTML = '<div class="cb-note cb-note--warn">' + esc((res.data && res.data.error) || 'unavailable') + '</div>'; return; }
+      var s = res.data;
+      var role = global.TMSAuth && global.TMSAuth.role ? global.TMSAuth.role() : null;
+      list.innerHTML = '<div class="cb-note">' + esc(s.activePlanNote) + '</div>' + (s.plans.length ? s.plans.map(function (p) {
+        var acts = [];
+        if (p.status === 'RECOMMENDED') acts.push('<button type="button" class="cb-btn" data-sig="approve" data-plan="' + esc(p.planId) + '">Approve</button>', '<button type="button" class="cb-btn" data-sig="reject" data-plan="' + esc(p.planId) + '">Reject</button>');
+        if (p.status === 'APPROVED') acts.push('<button type="button" class="cb-btn cb-btn--primary" data-sig="apply" data-plan="' + esc(p.planId) + '"' + (role && role !== 'admin' ? ' disabled title="admin only"' : '') + '>' + (self.signalInfo && self.signalInfo.controller.integrated ? 'Send to controller' : 'Simulate apply') + '</button>', '<button type="button" class="cb-btn" data-sig="reject" data-plan="' + esc(p.planId) + '">Reject</button>');
+        var sim = p.simulation && p.simulation.available && p.simulation.delta ? '<div class="cb-note">Predicted Δ mean v/c ' + p.simulation.delta.meanVC + ' (green ratio ' + p.simulation.greenRatio + ', SIMULATION)</div>' : '';
+        return '<div class="cb-card"><div class="cb-row"><strong class="cc-mono">' + esc(p.planId) + '</strong><span class="cb-state cb-state--' + esc(p.status) + '">' + esc(p.status) + '</span></div>' +
+          '<div class="cb-note">cycle ' + p.cycleSec + ' s · ' + p.phases.map(function (ph) { return esc(ph.name) + ' ' + ph.greenSec + ' s'; }).join(' / ') + ' · by ' + esc(p.createdBy) + '</div>' +
+          (p.reason ? '<div class="cb-note">' + esc(p.reason) + '</div>' : '') + sim +
+          (p.execution && p.execution.note ? '<div class="cb-note">' + esc(p.execution.note) + '</div>' : '') +
+          (p.execution && p.execution.error ? '<div class="cb-note cb-note--warn">' + esc(p.execution.error) + '</div>' : '') +
+          (acts.length ? '<div class="cb-row">' + acts.join('') + '</div>' : '') + '</div>';
+      }).join('') : '<div class="tms-empty-state">No plans for this intersection.</div>');
+      list.querySelectorAll('[data-sig]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          api().signalPlanAction(b.dataset.plan, b.dataset.sig).then(function (r) {
+            if (!r.ok) document.getElementById('cbSigMsg').textContent = (r.data && r.data.error) || 'Action failed';
+            self._loadSignalState();
+          });
+        });
+      });
+    });
+  };
+
+  P._proposeSignalPlan = function () {
+    var self = this;
+    var v = function (id) { return Number(document.getElementById(id).value); };
+    var g1 = v('cbSigG1'); var g2 = v('cbSigG2');
+    var body = { cycleSec: g1 + g2 + 10, phases: [{ name: 'Main (observed approach)', greenSec: g1 }, { name: 'Cross', greenSec: g2 }], reason: document.getElementById('cbSigReason').value };
+    api().proposeSignalPlan(document.getElementById('cbSigInt').value, body).then(function (r) {
+      document.getElementById('cbSigMsg').textContent = r.ok ? 'Plan ' + r.data.plan.planId + ' recommended (cycle ' + body.cycleSec + ' s incl. 2 × 5 s intergreen).' : ((r.data && r.data.error) || 'Rejected');
+      self._loadSignalState();
+    });
   };
 
   P._onMapPick = function (latlng) {
@@ -602,6 +698,7 @@
     if (type === 'surge') html = '<div class="cb-field">Demand change (%)<input id="cbSimPct" type="number" value="25" step="5"></div>';
     if (type === 'signal_strategy') html = road + '<div class="cb-field">Green ratio (baseline 0.45)<input id="cbSimGreen" type="number" value="0.55" step="0.05" min="0.1" max="0.9"></div>';
     if (type === 'diversion') html = '<div class="cb-field">From<select id="cbSimFrom">' + this._roadOptions() + '</select></div><div class="cb-field">To<select id="cbSimTo">' + this._roadOptions() + '</select></div><div class="cb-field">Share diverted<input id="cbSimShare" type="number" value="0.3" step="0.05" min="0" max="1"></div>';
+    if (type === 'weather') html = '<div class="cb-field">Capacity factor (blank = current weather)<input id="cbSimCap" type="number" step="0.05" min="0.5" max="1" placeholder="current"></div><div class="cb-field">Speed factor for SUMO (blank = current weather)<input id="cbSimSpd" type="number" step="0.05" min="0.5" max="1" placeholder="current"></div>';
     if (type === 'ambulance') html = '<div class="cb-field">Ambulance position<div class="cb-row"><span id="cbSimOrigin" class="cb-note">Not set</span><button type="button" class="cb-btn" id="cbSimPick">Pick on map</button></div></div>';
     el.innerHTML = html;
     var pick = document.getElementById('cbSimPick');
@@ -618,16 +715,28 @@
     if (type === 'surge') params.percent = Number(v('cbSimPct'));
     if (type === 'signal_strategy') params.greenRatio = Number(v('cbSimGreen'));
     if (type === 'diversion') { params.fromCameraId = v('cbSimFrom'); params.toCameraId = v('cbSimTo'); params.share = Number(v('cbSimShare')); }
+    if (type === 'weather') { if (v('cbSimCap')) params.capacityFactor = Number(v('cbSimCap')); if (v('cbSimSpd')) params.speedFactor = Number(v('cbSimSpd')); }
+    var engine = v('cbSimEngine') || 'deterministic';
     if (type === 'ambulance') {
       if (!this.simOrigin) { document.getElementById('cbSimOut').innerHTML = '<div class="cb-note cb-note--warn">Pick the ambulance position on the map first.</div>'; return; }
       params.lat = this.simOrigin.lat; params.lng = this.simOrigin.lng;
     }
     var out = document.getElementById('cbSimOut');
     out.innerHTML = '<div class="tms-empty-state">Simulating…</div>';
-    api().simulate({ type: type, params: params }).then(function (res) {
+    api().simulate({ type: type, params: params }, undefined, engine).then(function (res) {
       if (!res.ok) { out.innerHTML = '<div class="cb-note cb-note--warn">' + esc((res.data && res.data.error) || 'Simulation failed') + '</div>'; return; }
       var d = res.data;
-      self.simResult = d.kind === 'network' ? d : null;
+      self.simResult = d.kind === 'network' && d.engine !== 'sumo' ? d : null;
+      if (d.engine === 'sumo') {
+        var sm = d.summary;
+        out.innerHTML = '<table class="cb-compare"><tr><th></th><th>Baseline</th><th>Scenario</th></tr>' +
+          '<tr><td>Vehicle-hours</td><td>' + sm.baselineVehicleHours + '</td><td class="' + (sm.scenarioVehicleHours > sm.baselineVehicleHours ? 'up' : 'down') + '">' + sm.scenarioVehicleHours + '</td></tr>' +
+          '<tr><td>Throughput (veh)</td><td>' + sm.baselineThroughput + '</td><td class="' + (sm.scenarioThroughput < sm.baselineThroughput ? 'up' : 'down') + '">' + sm.scenarioThroughput + '</td></tr></table>' +
+          d.roads.map(function (r) { return '<div class="cb-note">' + esc(r.road) + ': ' + 'mean time in system ' + (r.baseline.meanTimeInSystemSec == null ? '—' : r.baseline.meanTimeInSystemSec + ' s') + ' → ' + (r.scenario.meanTimeInSystemSec == null ? '—' : r.scenario.meanTimeInSystemSec + ' s') + (r.scenario.unfinished ? ' · ' + r.scenario.unfinished + ' unfinished' : '') + '</div>'; }).join('') +
+          (d.notes || []).map(function (n) { return '<div class="cb-note">' + esc(n) + '</div>'; }).join('') +
+          '<div class="cb-note">' + esc(d.engineVersion || 'SUMO') + ' · ' + esc(d.method) + ' · ' + d.wallMs + ' ms</div>';
+        return;
+      }
       if (d.kind === 'emergency-corridor') {
         var s = d.detail.simulation;
         out.innerHTML = '<table class="cb-compare"><tr><th></th><th>Baseline</th><th>Scenario</th></tr>' +
