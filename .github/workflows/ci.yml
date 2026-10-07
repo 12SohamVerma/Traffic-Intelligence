@@ -29,6 +29,8 @@ jobs:
           node --check traffic_llm.js
           node --check monitoring.js
           node --check agents/llm_agent.js
+      - name: City brain unit tests (no network)
+        run: node city/tests/city_brain.test.js
       - name: Coordinator smoke test
         run: node -e "const c=require('./multi_agent_coordinator'); const r=c.coordinateAgents({congestion:[],priorityVehicles:[],summary:{avgCongestion:'0.3'}}); if(!r.recommendations) process.exit(1);"
 

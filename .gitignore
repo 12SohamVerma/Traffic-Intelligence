@@ -42,3 +42,6 @@ traffic-backend/static/test_*
 Faida_Tilak_Journey_29_Languages.docx
 /x.txt
 /New Text Document.txt
+
+# City brain runtime cache (OSM data, regenerated at startup)
+traffic-backend/city/cache/

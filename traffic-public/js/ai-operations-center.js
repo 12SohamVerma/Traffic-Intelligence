@@ -563,6 +563,9 @@
           'Confidence: ' + pct + '% · Contributors: ' + esc((r.contributorNames || r.contributors || []).join(', ')) +
         '</div>' +
         (r.reasoning ? '<div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.15rem; font-style:italic;">' + esc(r.reasoning) + '</div>' : '') +
+        '<div style="margin-top:0.3rem; display:flex; gap:0.4rem; align-items:center; font-size:0.68rem; color:var(--text-muted);">' +
+          'evidence ' + esc(r.evidenceStrength || 'n/a') + (r.executionMode === 'recommendation' ? ' · recommendation only' : '') +
+          ' <button type="button" class="cb-btn cb-btn--why" data-why-decision="' + esc('action=' + encodeURIComponent(r.action) + (r.target ? '&target=' + encodeURIComponent(r.target) : '')) + '">WHY?</button></div>' +
         '</div>';
     }).join('');
   }

@@ -47,7 +47,7 @@
     var activeId = options.activeId || getActiveId();
     var showLogout = options.showLogout !== false;
     var brandHref = options.brandHref || '/ai-command-center.html';
-    var brandLabel = options.brandLabel || 'NEXUS Command';
+    var brandLabel = options.brandLabel || 'Traffic Intelligence';
 
     var html = '<header class="tms-nav" role="banner">';
 

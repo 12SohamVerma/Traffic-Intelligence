@@ -1,0 +1,44 @@
+# Keep the build context small and free of secrets / host-built binaries.
+.git
+.github
+.vscode
+.venv
+**/node_modules
+**/__pycache__
+**/*.pyc
+
+# Secrets and local databases
+.env
+**/.env
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+
+# Model weights and datasets are bind-mounted at runtime (see docker-compose.yml)
+**/*.pt
+**/*.pth
+**/*.weights
+CCTV
+Statellite1
+Vehicle Detection 2.0.v1175-testv1.yolov8
+Lane_Management_Vehicle Detection 2.0.v1175-testv1.yolov8
+
+# Notebooks, docs, scratch and personal files
+*.ipynb
+LaneMangement.py
+docs
+scripts
+traffic-ai
+*.pdf
+*.docx
+*.png
+x.txt
+New Text Document.txt
+Traffic.code-workspace
+traffic-backend/static/output*
+traffic-backend/static/test_*
+traffic-backend/static/node_detect_test.jpg
+traffic-backend/Dockerfile
+traffic-backend/Dockerfile.ai
+traffic-public/backups

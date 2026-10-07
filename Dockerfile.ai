@@ -1,0 +1,43 @@
+# ============================================
+# Traffic AI Platform — Flask AI Backend (ai_api.py)
+# Phase 10: YOLO inference service
+# ============================================
+FROM python:3.11-slim-bookworm
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=5000
+
+# Runtime libraries for OpenCV (ultralytics pulls in the non-headless build)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# CPU-only torch keeps the image ~2 GB smaller than the default CUDA wheels
+RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+# Model-package requirements (ultralytics, opencv, numpy) + Flask for ai_api.py
+COPY traffic-backend/ai_models/requirements.txt ./ai_models/requirements.txt
+RUN pip install -r ai_models/requirements.txt "flask>=3.0,<4"
+
+# Optional LangChain workflow (experimental). Build with --build-arg INSTALL_ADVANCED=true
+ARG INSTALL_ADVANCED=false
+COPY traffic-backend/ai_models/requirements-advanced.txt ./ai_models/requirements-advanced.txt
+RUN if [ "$INSTALL_ADVANCED" = "true" ]; then pip install -r ai_models/requirements-advanced.txt; fi
+
+# Application code. *.pt weights are excluded by .dockerignore and bind-mounted by compose.
+COPY traffic-backend/ai_api.py ./
+COPY traffic-backend/ai_models/ ./ai_models/
+RUN mkdir -p static \
+    && useradd --create-home --uid 10001 app \
+    && chown -R app:app /app
+USER app
+
+EXPOSE 5000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT','5000'), timeout=4)" || exit 1
+
+CMD ["python", "ai_api.py"]

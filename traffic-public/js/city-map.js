@@ -284,6 +284,41 @@
       return Promise.resolve();
     }
     if (btn) { btn.disabled = true; btn.textContent = 'Finding path…'; }
+    var strategyEl = document.getElementById('routeStrategy');
+    var strategy = strategyEl ? strategyEl.value : 'osrm';
+    var reasonEl = document.getElementById('routeReasoning');
+    if (reasonEl) reasonEl.innerHTML = '';
+    if (strategy !== 'osrm' && global.TMSApi && TMSApi.city) {
+      return TMSApi.city.route(from, to, strategy).then(function (res) {
+        if (!res.ok || !res.data || !res.data.selected) throw new Error((res.data && res.data.error) || 'Routing failed.');
+        var plan = res.data;
+        if (!state.layerEnabled.route) setLayerVisible('route', true);
+        state.routeLayer.clearLayers();
+        plan.candidates.forEach(function (c) {
+          if (c.label === plan.selected.label) return;
+          state.routeLayer.addLayer(L.polyline(c.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), { color: '#64748B', weight: 4, opacity: 0.6, dashArray: '6,6' })
+            .bindTooltip('Route ' + c.label + ': ' + c.predictedDurationMin + ' min'));
+        });
+        var sel = L.polyline(plan.selected.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), { color: '#10B981', weight: 6, opacity: 0.9 });
+        state.routeLayer.addLayer(sel);
+        state.map.fitBounds(sel.getBounds(), { padding: [30, 30] });
+        var summary = 'Route ' + plan.selected.label + ' (' + plan.strategy + '): ' + plan.selected.distanceKm + ' km · ' +
+          plan.selected.predictedDurationMin + ' min predicted (+' + plan.selected.predictedDelayMin + ' min traffic delay)';
+        if (info) info.textContent = summary;
+        var sum = document.getElementById('routeSummary');
+        if (sum) { sum.textContent = summary; sum.classList.remove('hidden'); }
+        if (reasonEl) {
+          reasonEl.innerHTML = '<div class="cb-card" style="margin-top:0.5rem">' + plan.reasoning.map(function (r) {
+            return '<div class="cb-note">' + esc(r) + '</div>';
+          }).join('') + '<div class="cb-row" style="margin-top:0.35rem"><button type="button" class="cb-btn cb-btn--why" id="btnRouteWhy">WHY THIS ROUTE?</button></div></div>';
+          document.getElementById('btnRouteWhy').addEventListener('click', function () { TMSWhy.show(TMSWhy.fromRoutePlan(plan)); });
+        }
+      }).catch(function (err) {
+        if (info) info.textContent = err.message || 'Routing failed.';
+      }).finally(function () {
+        if (btn) { btn.disabled = false; btn.textContent = 'Get shortest path'; }
+      });
+    }
     return TMSRouting.routeBetween(state.map, state.routeLayer, from, to, { color: '#10B981' })
       .then(function (result) {
         if (!state.layerEnabled.route) setLayerVisible('route', true);
@@ -399,19 +434,16 @@
     }
 
     if (state.layerEnabled.accidents) {
-      (d.multiAgent && d.multiAgent.recommendations || []).filter(function (r) {
-        return String(r.action || '').indexOf('incident') >= 0;
-      }).forEach(function (r, i) {
-        var seg = (d.congestion || [])[i % Math.max(1, (d.congestion || []).length)];
-        if (!seg || seg.lat1 == null) return;
-        var mid = global.TMSSpatial ? TMSSpatial.segMidpoint(seg) : {
-          lat: (Number(seg.lat1) + Number(seg.lat2 || seg.lat1)) / 2,
-          lng: (Number(seg.lng1) + Number(seg.lng2 || seg.lng1)) / 2,
-        };
-        var m = L.circleMarker([mid.lat, mid.lng], {
+      // Real correlated incident/hazard events at their reported/observed coordinates.
+      ((d.city && d.city.events) || []).filter(function (e) {
+        return e.family === 'incident' || e.family === 'hazard';
+      }).forEach(function (e) {
+        var m = L.circleMarker([e.latitude, e.longitude], {
           radius: 8, color: '#EF4444', fillColor: '#EF4444', fillOpacity: op, weight: 2,
         });
-        m.bindPopup('<strong>' + esc(r.recommendation) + '</strong>');
+        m.bindPopup('<strong>' + esc(e.description || e.type) + '</strong><br>' + esc((e.sources || []).join(', ')) +
+          ' · confidence ' + Math.round((e.confidence || 0) * 100) + '%' +
+          '<br><button type="button" class="cb-btn cb-btn--why" data-why-event="' + esc(e.eventId) + '">WHY?</button>');
         state.layerGroups.accidents.addLayer(m);
       });
     }
@@ -503,21 +535,11 @@
 
     var accEl = document.getElementById('accidentsList');
     if (accEl) {
-      var incidents = (d.multiAgent && d.multiAgent.recommendations || []).filter(function (r) {
-        return String(r.action || '').indexOf('incident') >= 0;
+      var incidents = ((d.city && d.city.events) || []).filter(function (e) {
+        return e.family === 'incident' || e.family === 'hazard';
       });
-      accEl.innerHTML = incidents.length ? incidents.map(function (r, i) {
-        var segsList = d.congestion || [];
-        var seg = segsList[i % Math.max(1, segsList.length)];
-        var lat = 28.6239, lng = 77.2090; // fallback default
-        if (seg && seg.lat1 != null) {
-          var mid = global.TMSSpatial ? TMSSpatial.segMidpoint(seg) : {
-            lat: (Number(seg.lat1) + Number(seg.lat2 || seg.lat1)) / 2,
-            lng: (Number(seg.lng1) + Number(seg.lng2 || seg.lng1)) / 2,
-          };
-          lat = mid.lat;
-          lng = mid.lng;
-        }
+      accEl.innerHTML = incidents.length ? incidents.map(function (e, i) {
+        var lat = e.latitude, lng = e.longitude;
         var id = 'incident-item-' + i;
         if (global.TMSApi && TMSApi.getPlaceName) {
           TMSApi.getPlaceName(lat, lng).then(function (name) {
@@ -526,8 +548,9 @@
           });
         }
         return '<button type="button" class="tms-city-list-item" id="' + id + '" data-incident-lat="' + lat + '" data-incident-lng="' + lng + '">' +
-          '<strong>' + esc(r.recommendation) + '</strong> at <span class="place">Resolving...</span>' +
-          '<div class="tms-mono" style="font-size:0.72rem; text-align:left; color:var(--text-secondary); margin-top:0.2rem;">' + esc(r.reasoning) + '</div></button>';
+          '<strong>' + esc(e.description || e.type) + '</strong> at <span class="place">Resolving...</span>' +
+          '<div class="tms-mono" style="font-size:0.72rem; text-align:left; color:var(--text-secondary); margin-top:0.2rem;">' +
+          esc((e.memberTypes || [e.type]).join(' + ')) + ' · ' + esc((e.sources || []).join(', ')) + ' · ' + Math.round((e.confidence || 0) * 100) + '%</div></button>';
       }).join('') : '<div class="tms-empty-state">No live data available</div>';
     }
 

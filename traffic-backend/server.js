@@ -12,8 +12,11 @@ const { coordinateAgents } = require('./multi_agent_coordinator');
 const { runLangChainWorkflow, runRlSignal, runLlmPython, isAvailable: advancedAiAvailable } = require('./advanced_ai_bridge');
 const monitoring = require('./monitoring');
 const axios = require('axios');
+const { CityBrain } = require('./city/city_brain');
+const { registerCityRoutes } = require('./city/routes');
 
-const PYTHON_AI_BASE = (process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect').replace(/\/detect(\?.*)?$/i, '');
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const PYTHON_AI_BASE =(process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect').replace(/\/detect(\?.*)?$/i, '');
 
 // Latest YOLO / Flask detection cache (feeds agentic layer; does not replace YOLO)
 const latestYoloByCamera = new Map();
@@ -23,8 +26,9 @@ const MAX_ANIMAL_ALERTS = 10;
 
 const { dbRun, dbQuery } = require('./database');
 
-// Load recent animal alerts from SQLite on startup
-dbQuery('SELECT * FROM alerts WHERE type = ? ORDER BY timestamp DESC LIMIT ?', ['animal_crossing', MAX_ANIMAL_ALERTS])
+// Load recent animal alerts from SQLite on startup. Rows written by the pre-Phase-11 random
+// simulator have ids 'alert-<ms>'; only detection-backed alerts (event ids) are restored.
+dbQuery("SELECT * FROM alerts WHERE type = ? AND id NOT LIKE 'alert-%' ORDER BY timestamp DESC LIMIT ?", ['animal_crossing', MAX_ANIMAL_ALERTS])
   .then((rows) => {
     rows.forEach((r) => {
       recentAnimalAlerts.push({
@@ -46,10 +50,20 @@ dbQuery('SELECT * FROM alerts WHERE type = ? ORDER BY timestamp DESC LIMIT ?', [
     console.error('Failed to load animal alerts from SQLite:', err.message);
   });
 
+// CORS_ORIGIN: comma-separated allowlist, or "*" to reflect any origin.
+// Unset: reflect any origin in development; same-origin only in production.
+function resolveCorsOrigin() {
+  const raw = String(process.env.CORS_ORIGIN || '').trim();
+  if (raw === '*') return true;
+  if (raw) return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  return !IS_PRODUCTION;
+}
+const CORS_ORIGIN = resolveCorsOrigin();
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: '*' }
+  cors: { origin: CORS_ORIGIN, credentials: true }
 });
 
 // ----- Auth: JWT & SQLite (Phase 8.3) -----
@@ -59,6 +73,11 @@ const { dbGet } = require('./database');
 
 const SESSION_COOKIE = 'traffic_session';
 const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_PLACEHOLDERS = ['change-this-to-a-strong-random-secret-in-production'];
+if (IS_PRODUCTION && (!JWT_SECRET || JWT_PLACEHOLDERS.includes(JWT_SECRET) || JWT_SECRET.length < 32)) {
+  console.error('FATAL: JWT_SECRET must be set to a random value of at least 32 characters when NODE_ENV=production.');
+  process.exit(1);
+}
 if (!JWT_SECRET) {
   console.warn('WARNING: JWT_SECRET environment variable is not set. Generating a dynamic runtime secret.');
 }
@@ -111,29 +130,55 @@ function requireRole(roles) {
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 
+function positiveIntEnv(name, fallback) {
+  const n = parseInt(process.env[name], 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+// Per-client-IP limits per window. The AI default must cover dashboard polling
+// (Digital Twin / Command Center poll /api/ai/combined every 4s).
+const RATE_LIMIT_WINDOW_MS = positiveIntEnv('RATE_LIMIT_WINDOW_MS', 15 * 60 * 1000);
+const RATE_LIMIT_AI = positiveIntEnv('RATE_LIMIT_AI', 1500);
+const RATE_LIMIT_LOGIN = positiveIntEnv('RATE_LIMIT_LOGIN', 20);
+
+// Behind nginx every request arrives from the proxy; trust it so limits key on the real client IP.
+if (process.env.TRUST_PROXY) {
+  const tp = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp);
+}
+
 const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 100,
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: RATE_LIMIT_AI,
   message: { error: 'Too many requests', message: 'Rate limit exceeded, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
 
 const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: RATE_LIMIT_LOGIN,
   message: { error: 'Too many login attempts', message: 'Rate limit exceeded, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
 
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: true, credentials: true }));
+app.use(cors({ origin: CORS_ORIGIN, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
 
 app.use('/api/ai/', apiLimiter);
 app.use('/api/login', loginLimiter);
+
+// The static root below is the project root, which also holds backend source, the SQLite DB and model weights.
+const BLOCKED_STATIC = /^\/(traffic-backend|traffic-ai|data|node_modules|\.venv|\.git)(\/|$)|\.(db|db-journal|db-wal|db-shm|sqlite|pt|py|ipynb|env)$/i;
+app.use((req, res, next) => {
+  let p = req.path;
+  try { p = decodeURIComponent(p); } catch (_) {}
+  if (BLOCKED_STATIC.test(p)) return res.status(404).end();
+  next();
+});
 
 // Serve root HTML (login, traffic-dashboard, traffic-management) from parent folder
 app.use(express.static(path.join(__dirname, '..')));
@@ -314,10 +359,59 @@ const CAMERA_RTSP_URLS = {
   // cam1: 'rtsp://user:pass@192.168.1.50:554/stream1',
   // cam2: 'rtsp://192.168.1.51:554/h264',
 };
+CAMERAS.forEach((c) => {
+  const env = process.env[`RTSP_${c.id.toUpperCase()}`];
+  if (env) CAMERA_RTSP_URLS[c.id] = env;
+});
+
+// ----- City Brain (Phase 11): real observation → fusion → prediction → explanation pipeline -----
+const brain = new CityBrain({
+  cameras: CAMERAS,
+  pythonBase: PYTHON_AI_BASE,
+  replayDir: process.env.CITY_REPLAY_DIR || process.env.CCTV_DIR || path.join(__dirname, '..', 'CCTV', 'valid', 'images'),
+  rtspUrls: CAMERA_RTSP_URLS,
+  db: { dbRun, dbQuery },
+  io,
+  audit: (user, action, resource) => {
+    dbRun('INSERT INTO audit_log (timestamp, username, action, resource, result) VALUES (?, ?, ?, ?, ?)', [
+      new Date().toISOString(), user || 'system', action, resource, 'success',
+    ]).catch(() => {});
+  },
+});
+
+// Real animal detections (COCO lane model) → legacy animal_alert channel + SQLite alerts table
+brain.events.onChange((e) => {
+  if (e.kind !== 'correlated' || e.family !== 'hazard' || e.status === 'resolved') return;
+  if (!(e.memberTypes || []).includes('animal_on_road')) return;
+  if (recentAnimalAlerts.some((a) => a.id === e.eventId)) return;
+  const cam = CAMERAS.map((c) => ({ c, d: Math.hypot(c.lat - e.latitude, c.lng - e.longitude) })).sort((a, b) => a.d - b.d)[0].c;
+  const animal = (e.objects || []).map((o) => o.class).filter(Boolean).join(', ') || 'Animal';
+  const alert = {
+    id: e.eventId,
+    type: 'animal_crossing',
+    cameraId: cam.id,
+    cameraName: cam.name,
+    lat: e.latitude,
+    lng: e.longitude,
+    animal,
+    message: `${animal} crossing road at ${cam.name}. Drive with caution.`,
+    timestamp: e.timestamp,
+    severity: e.severity,
+    confidence: e.confidence,
+    provenance: e.provenance,
+  };
+  recentAnimalAlerts.unshift(alert);
+  while (recentAnimalAlerts.length > MAX_ANIMAL_ALERTS) recentAnimalAlerts.pop();
+  io.emit('animal_alert', alert);
+  dbRun(
+    'INSERT OR IGNORE INTO alerts (id, type, cameraId, cameraName, lat, lng, message, severity, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [alert.id, alert.type, alert.cameraId, alert.cameraName, alert.lat, alert.lng, alert.message, alert.severity, alert.timestamp]
+  ).catch(() => {});
+});
 
 let llmCache = { reasoning: '', provider: 'template', updatedAt: 0 };
 let langchainCache = { steps: [], conclusion: '', updatedAt: 0 };
-let rlCache = { green_seconds: 25, junction_id: 'cam1', updatedAt: 0 };
+let rlCache = { green_seconds: null, junction_id: null, updatedAt: 0, reason: 'No live data available' };
 
 // Store latest GPS from clients (for accuracy / multi-device)
 const recentLocations = new Map();
@@ -358,7 +452,7 @@ app.get('/api/location', (req, res) => {
 
 // Live CCTV frame:
 // - If CAMERA_STREAM_URLS[cam.id] is configured, embed that URL as <img> and refresh it.
-// - Otherwise, return a simple simulated HTML placeholder.
+// - Otherwise, report that no stream is configured (never a simulated overlay).
 app.get('/api/camera/:id/frame', (req, res) => {
   const cam = CAMERAS.find(c => c.id === req.params.id);
   if (!cam) return res.status(404).send('Camera not found');
@@ -376,57 +470,12 @@ app.get('/api/camera/:id/frame', (req, res) => {
     return res.send(html);
   }
 
-  // Create HTML snippets for YOLO-style overlays on top of camera feed.
-  function buildDetectionBoxesScript() {
-    return `
-function randomDetections(){
-  var labels = ['car', 'truck', 'bus', 'bike', 'person'];
-  var n = 2 + Math.floor(Math.random() * 4);
-  var arr = [];
-  for (var i = 0; i < n; i++) {
-    var w = 14 + Math.random() * 20;
-    var h = 12 + Math.random() * 20;
-    var x = Math.random() * (96 - w);
-    var y = Math.random() * (96 - h);
-    var conf = (0.55 + Math.random() * 0.4).toFixed(2);
-    arr.push({ x: x, y: y, w: w, h: h, label: labels[Math.floor(Math.random() * labels.length)], conf: conf });
-  }
-  return arr;
-}
-function renderDetections(items){
-  var overlay = document.getElementById('yolo-overlay');
-  if(!overlay) return;
-  overlay.innerHTML = '';
-  items.forEach(function(d){
-    var box = document.createElement('div');
-    box.className = 'yolo-box';
-    box.style.left = d.x + '%';
-    box.style.top = d.y + '%';
-    box.style.width = d.w + '%';
-    box.style.height = d.h + '%';
-    var lbl = document.createElement('div');
-    lbl.className = 'yolo-label';
-    lbl.textContent = d.label + ' ' + d.conf;
-    box.appendChild(lbl);
-    overlay.appendChild(box);
-  });
-}
-setInterval(function(){ renderDetections(randomDetections()); }, 1200);
-window.addEventListener('load', function(){ renderDetections(randomDetections()); });
-`;
-  }
+  const esc = (x) => String(x).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
-  // Real camera mode: refresh snapshot URL + draw simulated detection overlay
+  // HTTP snapshot camera: show the real frames only (no synthetic overlay).
   if (streamUrl) {
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
-<style>
-body{margin:0;background:#000;display:flex;align-items:center;justify-content:center;min-height:100vh}
-.feed-wrap{position:relative;width:100vw;height:100vh}
-#cctv-img{width:100%;height:100%;object-fit:cover;display:block}
-#yolo-overlay{position:absolute;inset:0;pointer-events:none}
-.yolo-box{position:absolute;border:2px solid #00ff66;box-shadow:0 0 10px rgba(0,255,102,.4)}
-.yolo-label{position:absolute;top:-18px;left:0;background:#00ff66;color:#001b0a;padding:1px 5px;font:600 11px/1.3 monospace}
-</style>
+<style>body{margin:0;background:#000}#cctv-img{width:100vw;height:100vh;object-fit:cover;display:block}</style>
 <script>
   function refreshFrame(){
     var img=document.getElementById('cctv-img');
@@ -436,47 +485,23 @@ body{margin:0;background:#000;display:flex;align-items:center;justify-content:ce
   }
   setInterval(refreshFrame, 1000);
   window.onload = refreshFrame;
-  ${buildDetectionBoxesScript()}
-</script>
-</head>
-<body>
-  <div class="feed-wrap">
-    <img id="cctv-img" alt="CCTV ${cam.name}">
-    <div id="yolo-overlay"></div>
-  </div>
-</body></html>`;
+</script></head>
+<body><img id="cctv-img" alt="CCTV ${esc(cam.name)}"></body></html>`;
     res.setHeader('Content-Type', 'text/html');
     return res.send(html);
   }
 
-  // Fallback: existing simulated feed
-  const now = new Date().toISOString();
+  // No stream configured: say so, and show the latest real observation with its provenance.
+  const seg = brain.pipeline.get(cam.id);
+  const obs = seg
+    ? `Latest YOLO observation: ${seg.vehicleCount} vehicles, ${seg.congestionLevel} (${seg.provenance.toUpperCase()}, ${seg.ageSec}s ago)`
+    : 'No live data available';
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
 <style>
-body{margin:0;background:#111;color:#0f0;font-family:monospace;display:flex;align-items:center;justify-content:center;min-height:100vh}
-.feed-wrap{position:relative;width:100vw;height:100vh;background:#020602}
-.hud{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;pointer-events:none}
-.title{font-size:20px;font-weight:600;color:#00ff66;text-shadow:0 0 12px rgba(0,255,102,.5)}
-.stamp{font-size:12px;color:#8affb3}
-.hint{margin-top:8px;padding:6px 8px;border:1px solid #14532d;background:rgba(0,0,0,.4)}
-#yolo-overlay{position:absolute;inset:0;pointer-events:none}
-.yolo-box{position:absolute;border:2px solid #00ff66;box-shadow:0 0 12px rgba(0,255,102,.35)}
-.yolo-label{position:absolute;top:-18px;left:0;background:#00ff66;color:#001b0a;padding:1px 5px;font:600 11px/1.3 monospace}
-</style>
-<script>
-  ${buildDetectionBoxesScript()}
-</script>
-</head>
-<body>
-  <div class="feed-wrap">
-    <div id="yolo-overlay"></div>
-    <div class="hud">
-      <div class="title">CCTV ${cam.name}</div>
-      <div class="stamp">LIVE • ${now}</div>
-      <div class="hint">YOLO-style automatic detection overlay (simulated)</div>
-    </div>
-  </div>
-</body></html>`;
+body{margin:0;background:#05080d;color:#9fb3c8;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center}
+.t{font-size:18px;font-weight:600;color:#e2e8f0}.s{margin-top:6px;font-size:12px}.o{margin-top:10px;padding:6px 10px;border:1px solid #1e293b;border-radius:6px;font-size:12px}
+</style></head>
+<body><div><div class="t">${esc(cam.name)}</div><div class="s">No live camera stream configured</div><div class="o">${esc(obs)}</div></div></body></html>`;
   res.setHeader('Content-Type', 'text/html');
   res.send(html);
 });
@@ -579,7 +604,7 @@ app.post('/detect-json', async (req, res) => {
       maxContentLength: Infinity,
     });
     const data = response.data;
-    cacheYoloDetection(req.query.camera_id || 'cam1', data);
+    cacheYoloDetection(req.query.camera_id || 'cam1', data, req.query.camera_id ? 'upload' : null);
     return res.json(data);
   } catch (error) {
     const status = error?.response?.status || 502;
@@ -587,7 +612,7 @@ app.post('/detect-json', async (req, res) => {
   }
 });
 
-function cacheYoloDetection(cameraId, data) {
+function cacheYoloDetection(cameraId, data, provenance) {
   if (!data || typeof data !== 'object') return;
   latestYoloByCamera.set(String(cameraId), {
     vehicle_count: data.vehicle_count,
@@ -595,6 +620,10 @@ function cacheYoloDetection(cameraId, data) {
     detections: data.detections,
     updatedAt: new Date().toISOString(),
   });
+  // Only frames explicitly attributed to a camera (operator upload with camera_id, RTSP) feed the city model.
+  if (provenance && CAMERAS.some((c) => c.id === String(cameraId))) {
+    brain.ingestDetections(String(cameraId), data, provenance);
+  }
 }
 
 async function handleDetectImage(req, res) {
@@ -634,7 +663,7 @@ app.post('/detect', async (req, res) => {
         maxContentLength: Infinity,
       });
       const data = response.data;
-      cacheYoloDetection(req.query.camera_id || 'cam1', data);
+      cacheYoloDetection(req.query.camera_id || 'cam1', data, req.query.camera_id ? 'upload' : null);
       return res.json(data);
     } catch (error) {
       const status = error?.response?.status || 502;
@@ -659,93 +688,58 @@ app.post('/detect', async (req, res) => {
 });
 
 // ----- AI Combined Framework -----
-// Lane management: per-junction lane status (AI-simulated; replace with real CV model)
-const laneStatus = {};
-CAMERAS.forEach((c, i) => {
-  laneStatus[c.id] = {
-    junctionId: c.id,
-    name: c.name,
-    lanes: [
-      { id: 'L1', direction: 'N', state: 'open', occupancy: 0.3, suggested: true },
-      { id: 'L2', direction: 'S', state: 'open', occupancy: 0.7, suggested: false },
-      { id: 'L3', direction: 'E', state: 'open', occupancy: 0.5, suggested: false }
-    ],
-    updatedAt: new Date().toISOString()
-  };
-});
+// Lanes, congestion and priority vehicles come only from the City Brain (YOLO observations,
+// GPS reports, operator reports). Nothing here is simulated; missing data stays empty/null.
 
-// Priority vehicles (AI-detected; replace with real detection model)
-const priorityVehicles = [
-  { id: 'PV1', type: 'ambulance', lat: 28.6189, lng: 77.2120, heading: 'N', priority: 1, cameraId: 'cam1' },
-  { id: 'PV2', type: 'police', lat: 28.6129, lng: 77.2050, heading: 'E', priority: 2, cameraId: 'cam5' }
-];
-
-// Congestion: road segments with level and AI-suggested action (replace with real model)
-const congestionSegments = [
-  { id: 'R1', name: 'Ring Road N', lat1: 28.626, lng1: 77.20, lat2: 28.626, lng2: 77.22, level: 0.78, suggestion: 'Use L2 or divert via Park Rd' },
-  { id: 'R2', name: 'Main Ave', lat1: 28.61, lng1: 77.209, lat2: 28.62, lng2: 77.209, level: 0.45, suggestion: 'Flow normal' },
-  { id: 'R3', name: 'Highway E', lat1: 28.618, lng1: 77.218, lat2: 28.618, lng2: 77.228, level: 0.92, suggestion: 'Heavy — use alternate route' }
-];
-
-function getLatestVehicleCount() {
-  let total = 0;
-  let has = false;
-  latestYoloByCamera.forEach((d) => {
-    if (d && typeof d.vehicle_count === 'number') {
-      total += d.vehicle_count;
-      has = true;
-    }
-  });
-  return has ? total : null;
-}
-
-function buildFeedHealth() {
-  const health = {};
-  const now = Date.now();
-  CAMERAS.forEach((cam) => {
-    const y = latestYoloByCamera.get(cam.id);
-    if (y && y.updatedAt) {
-      const age = now - new Date(y.updatedAt).getTime();
-      health[cam.id] = age < 120000 ? 'online' : 'stale';
-    } else {
-      health[cam.id] = latestYoloByCamera.size ? 'unknown' : 'offline';
-    }
-  });
-  return health;
-}
+const LEVEL_TO_TRAFFIC = { free: 'LOW', moderate: 'MEDIUM', heavy: 'HIGH', severe: 'HIGH' };
 
 function getAgentInput() {
+  const city = brain.legacyFrame();
+  const busiest = city.congestion.slice().sort((a, b) => b.level - a.level)[0] || null;
+  const eventEntities = {};
+  city.events.forEach((e) => {
+    eventEntities[e.eventId] = [...new Set(brain.events.members(e.eventId).map((m) => m.entityId).filter(Boolean))];
+  });
   const frame = {
-    lanes: Object.values(laneStatus),
-    priorityVehicles,
-    congestion: congestionSegments,
+    lanes: city.lanes,
+    priorityVehicles: city.priorityVehicles,
+    congestion: city.congestion,
     cameras: CAMERAS,
-    feedHealth: buildFeedHealth(),
+    feedHealth: brain.feedHealth(),
     systemHealth: {
       nodeApi: true,
       flaskReachable: aiBridgeAvailable(),
     },
     recentAnimalAlerts: recentAnimalAlerts.slice(0, 5),
-    summary: {
-      openLanes: Object.values(laneStatus).reduce((s, j) => s + j.lanes.filter(l => l.state === 'open').length, 0),
-      priorityCount: priorityVehicles.length,
-      avgCongestion: (congestionSegments.reduce((s, r) => s + r.level, 0) / congestionSegments.length).toFixed(2),
-      reliability: 'high'
-    },
+    summary: city.summary,
     predictions: Array.from(predictionCache.values()),
-    vehicleCount: getLatestVehicleCount(),
-    yoloByCamera: Object.fromEntries(latestYoloByCamera),
-    maxOccupancy: Math.max(
-      0,
-      ...Object.values(laneStatus).flatMap((j) => (j.lanes || []).map((l) => l.occupancy || 0))
-    ),
+    predictiveWarnings: city.predictiveWarnings,
+    // busiest observed road (not a network-wide sum)
+    vehicleCount: busiest ? busiest.vehicleCount : null,
+    busiestSegmentId: busiest ? busiest.id : null,
+    traffic_level: busiest ? LEVEL_TO_TRAFFIC[busiest.congestionLevel] : null,
+    yoloByCamera: brain.yoloByCamera(),
+    maxOccupancy: city.maxOccupancy,
+    cityEvents: city.events,
+    eventEntities,
+    corridors: city.corridors,
+    dataState: city.dataState,
+    controllerIntegrated: false,
+    simulateNetwork: (scenario) => brain.simulation.runNetwork(scenario),
+    divertTargetFor: (camId) => {
+      const from = CAMERAS.find((c) => c.id === camId);
+      const cand = city.congestion
+        .filter((s) => s.cameraId !== camId)
+        .map((s) => ({ s, d: Math.hypot(s.lat1 - from.lat, s.lng1 - from.lng) }))
+        .filter((x) => x.d < 0.015)
+        .sort((a, b) => a.s.level - b.s.level || a.d - b.d)[0];
+      return cand ? cand.s.cameraId : null;
+    },
+    segmentScore: (camId) => {
+      const seg = brain.pipeline.get(camId);
+      return seg && !seg.stale ? seg.score : null;
+    },
   };
-  const yolo = latestYoloByCamera.get('cam1') || latestYoloByCamera.values().next().value;
-  if (yolo) {
-    frame.traffic_level = yolo.traffic_level;
-    frame.detections = yolo.detections;
-    if (frame.vehicleCount == null) frame.vehicleCount = yolo.vehicle_count;
-  }
   frame.llmReasoning = llmCache;
   frame.langchainSteps = langchainCache;
   return frame;
@@ -817,10 +811,15 @@ async function refreshAdvancedAi() {
         };
       }
     } catch (_) {}
-    try {
-      const rl = await runRlSignal({ ...llmCtx, junctionId: 'cam1' });
-      if (rl.ok) rlCache = { ...rl, updatedAt: Date.now() };
-    } catch (_) {}
+    const busiestId = getAgentInput().busiestSegmentId;
+    if (busiestId) {
+      try {
+        const rl = await runRlSignal({ ...llmCtx, junctionId: busiestId.replace('seg-', '') });
+        if (rl.ok) rlCache = { ...rl, updatedAt: Date.now() };
+      } catch (_) {}
+    } else {
+      rlCache = { green_seconds: null, junction_id: null, experimental: true, reason: 'No live data available', updatedAt: Date.now() };
+    }
   } else {
     langchainCache = {
       steps: [
@@ -831,14 +830,17 @@ async function refreshAdvancedAi() {
       engine: 'nodejs_fallback',
       updatedAt: Date.now(),
     };
-    const avg = Number(llmCtx.avgCongestion) || 0;
-    rlCache = {
-      green_seconds: Math.min(50, Math.max(15, 20 + Math.round(avg * 25))),
-      junction_id: 'cam1',
-      algorithm: 'heuristic',
-      experimental: true,
-      updatedAt: Date.now(),
-    };
+    const busiest = getAgentInput().busiestSegmentId;
+    const avg = llmCtx.avgCongestion == null ? null : Number(llmCtx.avgCongestion);
+    rlCache = avg == null || !busiest
+      ? { green_seconds: null, junction_id: null, algorithm: 'heuristic', experimental: true, reason: 'No live data available', updatedAt: Date.now() }
+      : {
+        green_seconds: Math.min(50, Math.max(15, 20 + Math.round(avg * 25))),
+        junction_id: busiest.replace('seg-', ''),
+        algorithm: 'heuristic',
+        experimental: true,
+        updatedAt: Date.now(),
+      };
   }
 }
 
@@ -847,25 +849,19 @@ function getCombinedFrame() {
   const agent = getAgenticDecisions();
   const multi = getMultiAgentFrame();
   monitoring.recordAgentSnapshot(multi);
-  const predictiveWarnings = (congestionSegments || [])
-    .filter((s) => (s.level || 0) >= 0.6)
-    .map((s) => ({
-      segmentId: s.id,
-      name: s.name,
-      level: Math.round((s.level || 0) * 100),
-      warning: s.suggestion || 'Congestion rising — preventive routing advised',
-    }));
+  const city = brain.legacyFrame();
 
   return {
     timestamp: now,
-    lanes: Object.values(laneStatus),
-    priorityVehicles: priorityVehicles.map(v => ({ ...v, updatedAt: now })),
-    congestion: congestionSegments,
-    summary: {
-      openLanes: Object.values(laneStatus).reduce((s, j) => s + j.lanes.filter(l => l.state === 'open').length, 0),
-      priorityCount: priorityVehicles.length,
-      avgCongestion: (congestionSegments.reduce((s, r) => s + r.level, 0) / congestionSegments.length).toFixed(2),
-      reliability: 'high'
+    lanes: city.lanes,
+    priorityVehicles: city.priorityVehicles,
+    congestion: city.congestion,
+    summary: city.summary,
+    dataState: city.dataState,
+    city: {
+      events: city.events,
+      corridors: city.corridors,
+      dataState: city.dataState,
     },
     agent: {
       trafficLevel: agent.trafficLevel,
@@ -906,7 +902,7 @@ function getCombinedFrame() {
       workflow: langchainCache.workflow || 'traffic_data→multi_agent→llm→coordinator',
     },
     rlSignal: rlCache,
-    predictiveWarnings,
+    predictiveWarnings: city.predictiveWarnings,
   };
 }
 
@@ -968,9 +964,9 @@ app.get('/api/cameras/rtsp', (req, res) => {
   });
 });
 
-app.get('/api/ai/lanes', (req, res) => res.json({ lanes: Object.values(laneStatus) }));
-app.get('/api/ai/priority', (req, res) => res.json({ vehicles: priorityVehicles }));
-app.get('/api/ai/congestion', (req, res) => res.json({ segments: congestionSegments }));
+app.get('/api/ai/lanes', (req, res) => { const c = brain.legacyFrame(); res.json({ lanes: c.lanes, dataState: c.dataState }); });
+app.get('/api/ai/priority', (req, res) => { const c = brain.legacyFrame(); res.json({ vehicles: c.priorityVehicles, dataState: c.dataState }); });
+app.get('/api/ai/congestion', (req, res) => { const c = brain.legacyFrame(); res.json({ segments: c.congestion, dataState: c.dataState }); });
 
 // Multimodal routing (OSRM: driving, walking, cycling) — single leg
 app.get('/api/route/:profile', (req, res) => {
@@ -1072,45 +1068,16 @@ app.post('/api/route/optimize', (req, res) => {
   res.json({ waypoints: ordered, message: 'Stops reordered for most efficient route' });
 });
 
-// Data freshness (for "accuracy" and "no outdated data" — we own the pipeline)
+// Data freshness: timestamps of the latest real observation per feed (null = never observed)
 app.get('/api/data-freshness', (req, res) => {
-  const lanes = Object.values(laneStatus)[0];
-  res.json({
-    traffic: new Date().toISOString(),
-    lanes: lanes?.updatedAt || new Date().toISOString(),
-    congestion: new Date().toISOString(),
-    priority: new Date().toISOString()
-  });
+  res.json(brain.freshness());
 });
 
-// Road closures (AI/operator-updated; avoid outdated-data issues)
-const roadClosures = [
-  { id: 'rc1', name: 'Main St (Block 2)', lat: 28.615, lng: 77.208, reason: 'Construction', until: new Date(Date.now() + 86400000).toISOString() }
-];
-app.get('/api/road-closures', (req, res) => res.json({ closures: roadClosures }));
+// Road closures: operator-reported only (POST /api/city/events with type road_closure)
+app.get('/api/road-closures', (req, res) => res.json({ closures: brain.closures() }));
 
-// Update lane/congestion/priority periodically (simulate AI pipeline; replace with real model)
-setInterval(() => {
-  CAMERAS.forEach((c, i) => {
-    const j = laneStatus[c.id];
-    if (j && j.lanes) {
-      j.lanes.forEach(l => {
-        l.occupancy = Math.min(1, Math.max(0, l.occupancy + (Math.random() - 0.5) * 0.15));
-        l.suggested = l.occupancy < 0.5;
-        l.updatedAt = new Date().toISOString();
-      });
-    }
-  });
-  congestionSegments.forEach(r => {
-    r.level = Math.min(1, Math.max(0.1, r.level + (Math.random() - 0.5) * 0.08));
-  });
-  if (priorityVehicles.length) {
-    priorityVehicles.forEach(v => {
-      v.lat += (Math.random() - 0.5) * 0.0015;
-      v.lng += (Math.random() - 0.5) * 0.0015;
-    });
-  }
-}, 3000);
+// City Brain APIs (/api/city/*)
+registerCityRoutes(app, brain, { requireAuth, requireRole, getSession, getMultiAgentFrame });
 
 // Socket.io: real-time animal crossing + combined AI frame
 io.on('connection', (socket) => {
@@ -1127,31 +1094,35 @@ io.on('connection', (socket) => {
 
 setInterval(() => io.emit('combined_frame', getCombinedFrame()), 2000);
 
-// Predictive agent: refresh LSTM forecasts for junctions (non-blocking)
+// Python LSTM forecasts are used only when trained weights exist; an untrained network's
+// output is noise and is never shown as a forecast.
 async function refreshPredictions() {
   if (!aiBridgeAvailable()) return;
-  for (const cam of CAMERAS.slice(0, 3)) {
+  for (const cam of CAMERAS) {
     try {
       const p = await runPredict(cam.id);
-      if (p && p.ok !== false) {
+      if (p && p.ok !== false && p.model_trained === true) {
         predictionCache.set(cam.id, {
           segment_id: cam.id,
           predicted_density: p.predicted_density ?? p.density,
           congestion_level: p.congestion_level === 'high' ? 2 : p.congestion_level === 'medium' ? 1 : 0,
           forecast_level: (p.predicted_density > 40 || p.congestion_level === 'high') ? 'HIGH' : 'LOW',
           horizon_sec: 300,
+          model: 'lstm (trained)',
         });
+      } else {
+        predictionCache.delete(cam.id);
       }
     } catch (_) { /* LSTM optional */ }
   }
 }
-setInterval(refreshPredictions, 15000);
+setInterval(refreshPredictions, 60000);
 refreshPredictions();
 
 setInterval(() => { refreshAdvancedAi().catch(() => {}); }, 12000);
 refreshAdvancedAi().catch(() => {});
 
-// RTSP → YOLO inference loop (feeds agents + LLM)
+// RTSP cameras are polled by the City Brain observer; this legacy loop runs only when it is off.
 async function pollRtspDetections() {
   const entries = Object.entries(CAMERA_RTSP_URLS);
   if (!entries.length) return;
@@ -1159,53 +1130,16 @@ async function pollRtspDetections() {
     try {
       const pyJson = `${PYTHON_AI_BASE}/detect-json?type=cctv&rtsp_url=${encodeURIComponent(rtsp)}`;
       const r = await axios.post(pyJson, {}, { timeout: 20000, headers: { 'Content-Type': 'application/json' } });
-      cacheYoloDetection(camId, r.data);
+      cacheYoloDetection(camId, r.data, 'live');
     } catch (_) { /* Flask offline or stream down */ }
   }
 }
-setInterval(pollRtspDetections, 8000);
-pollRtspDetections();
-
-// Simulate animal crossing detection (every 25–45 sec) and broadcast alert
-function simulateAnimalDetection() {
-  const cam = CAMERAS[Math.floor(Math.random() * CAMERAS.length)];
-  const animals = ['Dog', 'Cow', 'Stray dog', 'Wild animal', 'Cat'];
-  const animal = animals[Math.floor(Math.random() * animals.length)];
-  const alert = {
-    id: 'alert-' + Date.now(),
-    type: 'animal_crossing',
-    cameraId: cam.id,
-    cameraName: cam.name,
-    lat: cam.lat,
-    lng: cam.lng,
-    animal,
-    message: `${animal} crossing road at ${cam.name}. Drive with caution.`,
-    timestamp: new Date().toISOString(),
-    severity: 'high'
-  };
-  recentAnimalAlerts.unshift(alert);
-  while (recentAnimalAlerts.length > MAX_ANIMAL_ALERTS) recentAnimalAlerts.pop();
-  io.emit('animal_alert', alert);
-  console.log('[Animal alert]', alert.message);
-
-  // Persist alert to SQLite alerts table
-  dbRun(
-    'INSERT INTO alerts (id, type, cameraId, cameraName, lat, lng, message, severity, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [
-      alert.id,
-      alert.type,
-      alert.cameraId,
-      alert.cameraName,
-      alert.lat,
-      alert.lng,
-      alert.message,
-      alert.severity,
-      alert.timestamp,
-    ]
-  ).catch((err) => console.error('Failed to log alert to SQLite:', err.message));
+if (process.env.CITY_OBSERVER === 'off') {
+  setInterval(pollRtspDetections, 8000);
+  pollRtspDetections();
 }
 
-setInterval(simulateAnimalDetection, 25000 + Math.random() * 20000);
+brain.init().catch((err) => console.error('[city] init failed:', err.message));
 
 monitoring.pushLog('info', 'system', 'Traffic backend starting');
 setInterval(() => { monitoring.probeServices().catch(() => {}); }, 30000);

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
   <link rel="stylesheet" href="/public/css/command-center.css">
+  <link rel="stylesheet" href="/public/css/city-brain.css">
   <style>
     body { margin: 0; background: var(--bg); overflow: hidden; }
     .tms-command-page { min-height: 100vh; display: flex; flex-direction: column; }
@@ -297,6 +298,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="/public/js/three-particles.js"></script>
   <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/why-panel.js"></script>
   <script src="/public/js/data-policy.js"></script>
   <script src="/public/js/geo-config.js"></script>
   <script src="/public/js/auth.js"></script>
@@ -351,7 +353,8 @@
           var pct = r.confidencePercent != null ? r.confidencePercent : Math.round((r.confidence || 0) * 100);
           return '<div class="tms-panel-item">' + escapeHtml(r.recommendation) +
             '<div class="meta">' + pct + '% · ' + escapeHtml((r.contributorNames || r.contributors || []).join(', ')) +
-            (r.reasoning ? ' — ' + escapeHtml(r.reasoning) : '') + '</div></div>';
+            (r.reasoning ? ' — ' + escapeHtml(r.reasoning) : '') +
+            ' <button type="button" class="cb-btn cb-btn--why" data-why-decision="' + escapeHtml('action=' + encodeURIComponent(r.action) + (r.target ? '&target=' + encodeURIComponent(r.target) : '')) + '">WHY?</button></div></div>';
         });
         return;
       }
@@ -486,7 +489,7 @@
         function row(label, item) {
           if (!item) return;
           var displayId = 'globe-nearby-item-' + (item.id || Math.random());
-          if (global.TMSApi && TMSApi.getPlaceName) {
+          if (window.TMSApi && TMSApi.getPlaceName) {
             TMSApi.getPlaceName(item.lat, item.lng).then(function (name) {
               var btnEl = document.getElementById(displayId);
               if (btnEl) btnEl.querySelector('.place-name').textContent = name;

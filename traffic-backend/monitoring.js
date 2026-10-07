@@ -3,6 +3,7 @@
  */
 const { isAvailable: aiBridgeAvailable } = require('./ai_bridge');
 const { isAvailable: advancedAiAvailable } = require('./advanced_ai_bridge');
+const axios = require('axios');
 
 const MAX_LOGS = 500;
 const MAX_ERRORS = 100;
@@ -86,11 +87,26 @@ function recordAgentSnapshot(multiFrame) {
   ]).catch((err) => console.error('SQLite health_snapshots write error:', err.message));
 }
 
+async function probeFlask() {
+  const detectUrl = process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect';
+  try {
+    const u = new URL(detectUrl);
+    u.pathname = '/health';
+    u.search = '';
+    const res = await axios.get(u.toString(), { timeout: 3000 });
+    return { reachable: true, modelsLoaded: Number(res.data && res.data.modelsLoaded) || 0 };
+  } catch (_) {
+    return { reachable: false, modelsLoaded: 0 };
+  }
+}
+
 async function probeServices() {
-  const flaskReachable = aiBridgeAvailable();
+  const flask = await probeFlask();
+  const flaskReachable = flask.reachable && aiBridgeAvailable();
+  const yoloReady = flaskReachable && flask.modelsLoaded > 0;
   let pythonAdvanced = false;
   try {
-    pythonAdvanced = advancedAiAvailable();
+    pythonAdvanced = flaskReachable && advancedAiAvailable();
   } catch (_) {
     pythonAdvanced = false;
   }
@@ -101,7 +117,7 @@ async function probeServices() {
     services: {
       nodeApi: { status: 'ok', uptime: process.uptime() },
       flask: { status: flaskReachable ? 'ok' : 'degraded', reachable: flaskReachable },
-      yolo: { status: flaskReachable ? 'ok' : 'degraded', reachable: flaskReachable },
+      yolo: { status: yoloReady ? 'ok' : 'degraded', reachable: flaskReachable, modelsLoaded: flask.modelsLoaded },
       advancedAi: { status: pythonAdvanced ? 'ok' : 'degraded', reachable: pythonAdvanced },
       socketIo: { status: 'ok' },
     },

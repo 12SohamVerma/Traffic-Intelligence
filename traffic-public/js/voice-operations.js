@@ -24,8 +24,17 @@
     { id: 'explain_congestion', pattern: /\b(why.*congestion|why is congestion predicted|why predict.*congestion|why.*density)\b/i },
   ];
 
+  // City Brain intents (server-side, evidence-backed; never execute unsafe actions)
+  var CITY_PATTERN = /\b(what'?s?\s*(is\s*)?(happening|going on)|around me|why\b.*\b(traffic|jam|bad|slow|red)|another route|alternate route|alternative route|reroute|find .*route|around congestion|avoid (traffic|congestion)|hospital|incidents?|accidents?|hazards?|simulat\w*|what if|turn .*signal|signal .*green|close (this|the) road|activate .*corridor)\b/i;
+
   var EXAMPLES = [
     'Where am I?',
+    "What's happening around me?",
+    'Why is traffic bad here?',
+    'Take me around congestion',
+    'Find fastest hospital route',
+    'Show nearby incidents',
+    'Simulate closing this road',
     'Cameras near me',
     'Congestion near me',
     'Emergency near me',
@@ -544,7 +553,7 @@
     var refreshOpts = { probeHealth: intentId === 'camera_status' };
 
     return TMSSpatial.refresh(refreshOpts).then(function () {
-      var gpsPromise = needsGps(intentId)
+      var gpsPromise = (needsGps(intentId) || (!intentId && CITY_PATTERN.test(text)))
         ? TMSSpatial.acquireGps({ timeout: 8000 }).catch(function () { return TMSSpatial.getState().gps; })
         : Promise.resolve(TMSSpatial.getState().gps);
 
@@ -559,7 +568,7 @@
           });
         }
 
-        if (global.TMSApi && TMSApi.ai && TMSApi.ai.voice) {
+        var legacyVoice = function () {
           return TMSApi.ai.voice(text).then(function (res) {
             var response = (res.data && res.data.response) || EMPTY;
             return {
@@ -572,7 +581,19 @@
           }).catch(function () {
             return { text: 'Voice service unavailable.', empty: true, entities: [] };
           });
+        };
+
+        if (global.TMSApi && TMSApi.city && CITY_PATTERN.test(text)) {
+          var pos = gps ? { lat: gps.lat, lng: gps.lng } : {};
+          return TMSApi.city.voice({ text: text, lat: pos.lat, lng: pos.lng, destination: options.destination || null }).then(function (res) {
+            var d = res.ok && res.data;
+            if (!d || !d.intent || !d.response) return legacyVoice();
+            var result = { text: d.response, speak: d.response, entities: [], empty: false, intent: 'city:' + d.intent, city: d, executed: false };
+            if (global.document && global.CustomEvent) global.document.dispatchEvent(new CustomEvent('tms:city-voice', { detail: d }));
+            return result;
+          }).catch(legacyVoice);
         }
+        if (global.TMSApi && TMSApi.ai && TMSApi.ai.voice) return legacyVoice();
         return { text: EMPTY, empty: true, entities: [] };
       });
     });

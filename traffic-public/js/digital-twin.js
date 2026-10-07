@@ -18,6 +18,10 @@
     { id: 'routes',    label: 'Routes',           implemented: true },
     { id: 's2',        label: 'S2 Cells',         implemented: true, lazyLib: 's2' },
     { id: 'junction',  label: 'Junction Status',  implemented: true },
+    { id: 'events',    label: 'Correlated Events', implemented: true },
+    { id: 'corridors', label: 'Emergency Corridors', implemented: true },
+    { id: 'vehicles',  label: 'GPS Vehicles',     implemented: true },
+    { id: 'hospitals', label: 'Hospitals (OSM)',  implemented: true },
     { id: 'rtsp',      label: 'RTSP Fleet',       implemented: false, future: true },
     { id: 'signals',   label: 'Smart Signals',    implemented: false, future: true },
     { id: 'iot',       label: 'IoT Sensors',      implemented: false, future: true },
@@ -31,6 +35,10 @@
     routes: false,
     s2: false,
     junction: true,
+    events: true,
+    corridors: true,
+    vehicles: true,
+    hospitals: false,
   };
 
   function TwinHistory(maxMs) {
@@ -206,6 +214,8 @@
       case 'emergency': this._drawEmergencyLayer(data.combined); break;
       case 'routes': this._drawRoutesLayer(data.combined); break;
       case 'junction': this._drawJunctionLayer(data.combined); break;
+      default:
+        if (typeof this._renderExtraLayer === 'function') this._renderExtraLayer(layerId, data);
     }
   };
 

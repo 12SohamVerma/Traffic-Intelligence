@@ -1,4 +1,7 @@
-const { agentResult, proposal } = require('./agent_types');
+/**
+ * Routing Agent — proposes alternate routing for observed congested roads only.
+ */
+const { agentResult, proposal, segmentEvidence } = require('./agent_types');
 
 const AGENT_ID = 'routing';
 const AGENT_NAME = 'Routing Agent';
@@ -13,17 +16,22 @@ function run(ctx) {
       proposal({
         action: 'alternate_route',
         recommendation: `Divert flow away from ${seg.name || seg.id}`,
-        reasoning: seg.suggestion || `Congestion ${Math.round((seg.level || 0) * 100)}% — parallel corridor available`,
-        confidence: 0.78 + (seg.level || 0) * 0.1,
+        reasoning: `${seg.name || seg.id} congestion score ${seg.level} (${seg.congestionLevel || 'heavy'}) from ${seg.provenance || 'observation'}`,
+        confidence: seg.confidence != null ? seg.confidence : 0.5,
         priority: (seg.level || 0) >= 0.8 ? 'high' : 'medium',
         target: seg.id,
         metadata: { segmentName: seg.name },
+        evidence: segmentEvidence(seg),
+        expectedImpact: { metric: 'delay on target road', direction: 'decrease', quantifiedBy: 'coordinator simulation' },
+        affectedEntities: [seg.id, seg.cameraId ? `road-${seg.cameraId}` : null].filter(Boolean),
+        sourceChain: seg.sourceChain || [],
       })
     );
   });
 
-  if (!high.length) observations.push('No high-congestion corridors requiring diversion');
-  else observations.push(`${high.length} corridor(s) eligible for alternate routing`);
+  if (!(ctx.congestion || []).length) observations.push('No live data available for routing decisions');
+  else if (!high.length) observations.push('No high-congestion roads requiring diversion');
+  else observations.push(`${high.length} road(s) eligible for alternate routing`);
 
   return agentResult(AGENT_ID, AGENT_NAME, { proposals, observations });
 }

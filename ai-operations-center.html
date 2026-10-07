@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
   <link rel="stylesheet" href="/public/css/command-center.css">
+  <link rel="stylesheet" href="/public/css/city-brain.css">
   <style>
     body {
       margin: 0;
@@ -225,7 +226,7 @@
           <p class="tms-page-desc">System-wide YOLO registry, coordinator metrics, and multi-agent communication graph.</p>
         </div>
         <div style="display:flex; gap:0.5rem;">
-          <span class="tms-badge tms-badge--live">LIVE</span>
+          <span class="tms-badge" data-city-datastate>…</span>
           <span class="tms-badge tms-badge--success" id="badgeYoloState">YOLO ONLINE</span>
           <span class="tms-badge tms-badge--primary" id="badgeAgentState">AI ACTIVE</span>
         </div>
@@ -414,6 +415,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="/public/js/three-particles.js"></script>
   <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/why-panel.js"></script>
+  <script src="/public/js/data-state-badge.js"></script>
   <script src="/public/js/data-policy.js"></script>
   <script src="/public/js/auth.js"></script>
   <script src="/public/js/nav.js"></script>

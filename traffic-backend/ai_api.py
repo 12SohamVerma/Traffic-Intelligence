@@ -39,7 +39,8 @@ if YOLO is not None:
                 _PLOT_MODELS[model_key] = None
 
 print("Loading models...")
-print(load_models())
+_MODEL_STATUS = load_models()
+print(_MODEL_STATUS)
 
 def _traffic_level(vehicle_count: int) -> str:
     if vehicle_count > 20:
@@ -75,6 +76,10 @@ def _read_frame_from_request():
 
 def _predict_and_annotate(frame_bgr: np.ndarray, feed_type: str, model_name: str = None):
     plot_model = None
+    if model_name:
+        model_name = os.path.basename(str(model_name))
+        if not model_name.lower().endswith(".pt"):
+            model_name = None
     if feed_type == "satellite" and model_name:
         model_path = os.path.join(PROJECT_ROOT, "ai_models", model_name)
         if os.path.exists(model_path):
@@ -119,6 +124,7 @@ def _detections_from_result(result0):
     except Exception:
         return dets
 
+    names = getattr(result0, "names", None) or {}
     for i in range(xyxy.shape[0]):
         d = {
             "bbox": [float(x) for x in xyxy[i].tolist()],
@@ -127,8 +133,23 @@ def _detections_from_result(result0):
             d["confidence"] = float(conf[i])
         if cls is not None and i < len(cls):
             d["class_id"] = int(cls[i])
+            d["class_name"] = names.get(int(cls[i]), "unknown")
         dets.append(d)
     return dets
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    """Liveness/readiness probe. Reports model load state only; never runs inference."""
+    models = {k: v is not None for k, v in _PLOT_MODELS.items()}
+    return jsonify({
+        "status": "ok",
+        "service": "flask-ai",
+        "device": _MODEL_STATUS.get("device"),
+        "models": models,
+        "modelsLoaded": sum(models.values()),
+        "errors": _MODEL_STATUS.get("errors", {}),
+    })
 
 
 @app.route("/detect-image", methods=["GET", "POST"])
@@ -181,6 +202,8 @@ def detect_json_new():
         "vehicle_count": vehicle_count,
         "detections": _detections_from_result(r0),
         "traffic_level": _traffic_level(vehicle_count),
+        "image_size": [640, 640],
+        "feed_type": feed_type,
     }
     return jsonify(payload)
 

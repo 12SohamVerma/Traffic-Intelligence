@@ -13,9 +13,14 @@ if (!fs.existsSync(dbDir)) {
   fs.mkdirSync(dbDir, { recursive: true });
 }
 
+// Queries issued before the schema exists would fail with "no such table" on a fresh DB.
+let markReady;
+const ready = new Promise((resolve) => { markReady = resolve; });
+
 const db = new sqlite3.Database(dbPath, (err) => {
   if (err) {
     console.error('Failed to connect to SQLite:', err.message);
+    markReady();
   } else {
     console.log('Connected to SQLite database at:', dbPath);
     initTables();
@@ -25,6 +30,7 @@ const db = new sqlite3.Database(dbPath, (err) => {
 // Serialize to run initialization sequentially
 function initTables() {
   db.serialize(() => {
+
     // 1. system_config
     db.run(`CREATE TABLE IF NOT EXISTS system_config (
       key TEXT PRIMARY KEY,
@@ -113,6 +119,33 @@ function initTables() {
       ip_address TEXT
     )`);
 
+    // 11-13. City brain (Phase 11)
+    db.run(`CREATE TABLE IF NOT EXISTS city_events (
+      event_id TEXT PRIMARY KEY,
+      kind TEXT,
+      type TEXT,
+      status TEXT,
+      timestamp TEXT,
+      json TEXT
+    )`);
+    db.run(`CREATE TABLE IF NOT EXISTS city_observations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      camera_id TEXT,
+      timestamp TEXT,
+      vehicle_count INTEGER,
+      pcu REAL,
+      density REAL,
+      score REAL,
+      provenance TEXT
+    )`);
+    db.run('CREATE INDEX IF NOT EXISTS idx_city_obs_cam_ts ON city_observations (camera_id, timestamp)');
+    db.run(`CREATE TABLE IF NOT EXISTS emergency_corridors (
+      corridor_id TEXT PRIMARY KEY,
+      state TEXT,
+      updated_at TEXT,
+      json TEXT
+    )`);
+
     // 10. users
     db.run(`CREATE TABLE IF NOT EXISTS users (
       username TEXT PRIMARY KEY,
@@ -126,10 +159,14 @@ function initTables() {
           const operatorHash = bcrypt.hashSync('operator123', 10);
           const viewerHash = bcrypt.hashSync('viewer123', 10);
 
-          db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['admin', adminHash, 'admin']);
-          db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['operator', operatorHash, 'operator']);
-          db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['viewer', viewerHash, 'viewer']);
+          db.serialize(() => {
+            db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['admin', adminHash, 'admin']);
+            db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['operator', operatorHash, 'operator']);
+            db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['viewer', viewerHash, 'viewer'], () => markReady());
+          });
           console.log('Seeded SQLite users table with default accounts (admin, operator, viewer).');
+        } else {
+          markReady();
         }
       });
     });
@@ -140,35 +177,36 @@ function initTables() {
  * Async non-blocking database query wrapper (runs queries in background pool)
  */
 function dbQuery(sql, params = []) {
-  return new Promise((resolve, reject) => {
+  return ready.then(() => new Promise((resolve, reject) => {
     db.all(sql, params, (err, rows) => {
       if (err) reject(err);
       else resolve(rows);
     });
-  });
+  }));
 }
 
 function dbGet(sql, params = []) {
-  return new Promise((resolve, reject) => {
+  return ready.then(() => new Promise((resolve, reject) => {
     db.get(sql, params, (err, row) => {
       if (err) reject(err);
       else resolve(row);
     });
-  });
+  }));
 }
 
 function dbRun(sql, params = []) {
-  return new Promise((resolve, reject) => {
+  return ready.then(() => new Promise((resolve, reject) => {
     db.run(sql, params, function (err) {
       if (err) reject(err);
       else resolve({ lastID: this.lastID, changes: this.changes });
     });
-  });
+  }));
 }
 
 module.exports = {
   db,
   dbPath,
+  ready,
   dbQuery,
   dbGet,
   dbRun,

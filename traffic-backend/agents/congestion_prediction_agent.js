@@ -1,30 +1,37 @@
-const { predictiveCongestionAgent } = require('../traffic_agent');
+/**
+ * Congestion Prediction Agent — acts on forecasts from the prediction service only.
+ * No forecast (insufficient history) → no proposal.
+ */
 const { agentResult, proposal } = require('./agent_types');
 
 const AGENT_ID = 'congestion_prediction';
 const AGENT_NAME = 'Congestion Prediction Agent';
 
 function run(ctx) {
-  const decisions = predictiveCongestionAgent(ctx);
-  const proposals = decisions.map((d) =>
-    proposal({
-      action: (d.decision || 'forecast_warning').toLowerCase().replace(/\s+/g, '_'),
-      recommendation: d.recommendation || d.decision,
-      reasoning: d.detail || d.recommendation || '',
-      confidence: d.priority === 'high' ? 0.86 : 0.72,
-      priority: d.priority || 'medium',
-      target: d.segmentId || null,
-      metadata: { horizonSec: 900 },
-    })
-  );
+  const proposals = [];
+  const warnings = ctx.predictiveWarnings || [];
 
-  const predictions = ctx.predictions || [];
-  const observations = predictions.length
-    ? predictions.slice(0, 3).map((p) => `Forecast ${p.segment_id || p.segmentId || 'segment'} density rise`)
-    : ['Using live segment trends for 15 min forecast'];
+  warnings.forEach((w) => {
+    proposals.push(
+      proposal({
+        action: 'forecast_warning',
+        recommendation: `Prepare diversion: ${w.name} forecast ${w.level}% congestion in ${w.horizonMin} min`,
+        reasoning: w.warning,
+        confidence: w.confidence != null ? w.confidence : 0.5,
+        priority: w.level >= 80 ? 'high' : 'medium',
+        target: w.segmentId,
+        metadata: { horizonMin: w.horizonMin, model: w.model },
+        evidence: [{ label: `Forecast +${w.horizonMin} min`, value: `${w.level}% (model ${w.model}, confidence ${w.confidence})`, ref: w.segmentId }],
+        expectedImpact: { metric: 'peak congestion', direction: 'decrease', quantifiedBy: 'coordinator simulation' },
+        affectedEntities: [w.segmentId],
+        sourceChain: [{ stage: 'prediction', model: w.model, horizonMin: w.horizonMin }],
+      })
+    );
+  });
 
-  const rising = (ctx.congestion || []).filter((s) => (s.level || 0) >= 0.6);
-  if (rising.length) observations.push(`${rising.length} segment(s) with rising congestion trend`);
+  const observations = warnings.length
+    ? warnings.slice(0, 3).map((w) => `Forecast ${w.name}: ${w.level}% in ${w.horizonMin} min`)
+    : ['No forecast above warning threshold (or insufficient history)'];
 
   return agentResult(AGENT_ID, AGENT_NAME, { proposals, observations });
 }

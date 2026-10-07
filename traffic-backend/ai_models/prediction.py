@@ -135,6 +135,7 @@ def predict_flow(
         "congestion_forecast": congestion,
         "segment_id": segment_id,
         "model_used": True,
+        "model_trained": os.path.isfile(cfg.LSTM_WEIGHTS_PATH),
     }
 
 

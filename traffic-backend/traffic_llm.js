@@ -296,7 +296,89 @@ function answerVoiceCommand(text, state = {}) {
   };
 }
 
+const CAUSE_TEXT = {
+  reported_incident: 'a reported incident on or near the road',
+  hazard_on_road: 'a hazard detected on the roadway',
+  lane_blockage: 'a likely lane blockage (one lane saturated while another is not)',
+  demand_surge: 'a surge in demand above this road’s observed baseline',
+  capacity_constraint: 'demand close to the capacity of the available lanes',
+  upstream_spillback: 'queues spilling back from a congested neighbouring road',
+  pedestrian_activity: 'heavy pedestrian activity',
+  emergency_operation: 'an active emergency corridor',
+  unexplained_high_density: 'high vehicle density with no identified cause yet',
+};
+
+function templateWhy(why) {
+  if (!why || why.dataAvailable === false) return 'No live data available';
+  const name = (why.target && why.target.name) || 'this location';
+  if (!why.significant) {
+    const c = why.congestion;
+    return `${name} is flowing freely${c ? ` (congestion score ${c.score}, ${c.vehicleCount} vehicles detected)` : ''}. No intervention needed.`;
+  }
+  const parts = [];
+  const pc = why.primaryCause;
+  if (pc) {
+    const first = pc.evidence && pc.evidence[0];
+    parts.push(`${name} is congested mainly because of ${CAUSE_TEXT[pc.cause] || pc.cause}${first ? ` — ${first.label}: ${first.value}` : ''}.`);
+  }
+  (why.contributingCauses || []).slice(0, 2).forEach((c) => {
+    parts.push(`Contributing: ${CAUSE_TEXT[c.cause] || c.cause}.`);
+  });
+  const f = why.predictedImpact && why.predictedImpact.forecast;
+  const h30 = f && f.horizons && f.horizons.find((h) => h.horizonMin === 30 && h.available);
+  if (h30) parts.push(`Forecast for +30 min: ${h30.level} (score ${h30.value}).`);
+  else if (f && f.horizons && f.horizons.length) parts.push('No forecast yet: not enough observed history.');
+  if (why.recommendedActions && why.recommendedActions[0]) parts.push(`Recommended: ${why.recommendedActions[0].text}.`);
+  if (why.caveats && why.caveats.length) parts.push(`Note: ${why.caveats.join(' ')}`);
+  return parts.join(' ');
+}
+
+function numbersIn(text) {
+  return (String(text).match(/\d+(?:\.\d+)?/g) || []).map((n) => String(Number(n)));
+}
+
+/**
+ * Turn a structured WHY packet into prose. The LLM only rephrases the evidence it is given;
+ * any answer that contains a number absent from the evidence is rejected (template fallback).
+ */
+async function explainEvidence(why) {
+  const template = templateWhy(why);
+  if (PROVIDER === 'template' || !why || why.dataAvailable === false) {
+    return { text: template, provider: 'template', grounded: true };
+  }
+  const packet = JSON.stringify({
+    target: why.target, significant: why.significant, congestion: why.congestion,
+    primaryCause: why.primaryCause, contributingCauses: why.contributingCauses,
+    evidence: why.evidence, predictedImpact: why.predictedImpact && {
+      currentDelaySecPer300m: why.predictedImpact.currentDelaySecPer300m,
+      delaySecPer300mAt30m: why.predictedImpact.delaySecPer300mAt30m,
+    },
+    recommendedActions: (why.recommendedActions || []).map((a) => a.text),
+    caveats: why.caveats,
+  });
+  const prompt =
+    'Explain to a traffic operator, in 2-4 sentences, why this road is in its current state. ' +
+    'Use ONLY the facts in the JSON below. Do not add causes, numbers, places or events that are not in it. ' +
+    'If significant is false, say traffic is normal.\n\n' + packet;
+  let text = '';
+  let provider = 'template';
+  try {
+    if (PROVIDER === 'openai' && OPENAI_KEY) { text = await callOpenAI(prompt); provider = 'openai'; }
+    else if (PROVIDER === 'ollama') { text = await callOllama(prompt); provider = 'ollama'; }
+    else if (PROVIDER === 'gemini' && GEMINI_KEY) { text = await callGemini(prompt); provider = 'gemini'; }
+  } catch (_) { text = ''; }
+  if (!text) return { text: template, provider: 'template', grounded: true };
+  const allowed = new Set(numbersIn(packet));
+  const invented = numbersIn(text).filter((n) => !allowed.has(n));
+  if (invented.length) {
+    return { text: template, provider: 'template', grounded: true, rejected: { provider, reason: `LLM introduced numbers not in evidence: ${invented.slice(0, 5).join(', ')}` } };
+  }
+  return { text, provider, grounded: true };
+}
+
 module.exports = {
+  explainEvidence,
+  templateWhy,
   explainTraffic,
   answerVoiceCommand,
   explainWhyQuestion,

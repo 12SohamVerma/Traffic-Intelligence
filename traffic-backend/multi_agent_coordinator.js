@@ -7,6 +7,11 @@
 const { runAgenticDecisions } = require('./traffic_agent');
 const memory = require('./agents/agent_memory');
 const { clampConfidence, priorityWeight } = require('./agents/agent_types');
+const { correlate, detectConflicts, safetyCheck, simulate, rank, OutcomeTracker } = require('./agents/coordinator_pipeline');
+
+const outcomes = new OutcomeTracker();
+const lastLogged = new Map();
+const LOG_THROTTLE_MS = 60 * 1000;
 
 const trafficControl = require('./agents/traffic_control_agent');
 const emergencyResponse = require('./agents/emergency_response_agent');
@@ -196,7 +201,21 @@ function mergeProposalGroup(group) {
       action: p.action,
       confidence: p.confidence,
     })),
+    evidence: dedupeBy(group.flatMap((p) => p.evidence || []), (e) => `${e.label}|${e.value}`).slice(0, 8),
+    affectedEntities: [...new Set(group.flatMap((p) => p.affectedEntities || []))],
+    expectedImpact: (group.find((p) => p.expectedImpact) || {}).expectedImpact || null,
+    dataSourceChain: dedupeBy(group.flatMap((p) => p.sourceChain || []), (s) => JSON.stringify(s)).slice(0, 10),
   };
+}
+
+function dedupeBy(arr, keyFn) {
+  const seen = new Set();
+  return arr.filter((x) => {
+    const k = keyFn(x);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 function resolveAndAggregate(filtered) {
@@ -350,14 +369,26 @@ function coordinateAgents(ctx) {
   const { filtered, policyResult } = applyPolicy(operational, ctx);
 
   let recommendations = resolveAndAggregate(filtered);
-  const { recommendations: resolved, conflictsResolved } = resolveEmergencyConflicts(recommendations);
-  recommendations = resolved;
+  const { recommendations: resolved, conflictsResolved: emergencyConflicts } = resolveEmergencyConflicts(recommendations);
+  recommendations = correlate(resolved, ctx);
+  const { recommendations: noConflict, conflicts } = detectConflicts(recommendations);
+  recommendations = rank(simulate(safetyCheck(noConflict, ctx), ctx));
+  const conflictsResolved = emergencyConflicts + conflicts.length;
+
+  if (typeof ctx.segmentScore === 'function') {
+    outcomes.track(recommendations, ctx.segmentScore);
+    outcomes.evaluate(ctx.segmentScore);
+  }
 
   const explanations = reviewLlmExplanations(llmOnly, recommendations);
   const narrative = llmResult.narrative || { summary: 'No live data available', lines: [], grounded: false };
 
   const { dbRun } = require('./database');
+  const nowMs = Date.now();
   recommendations.forEach((r) => {
+    const logKey = `${r.action}::${r.target || '_global'}`;
+    if (nowMs - (lastLogged.get(logKey) || 0) < LOG_THROTTLE_MS) return;
+    lastLogged.set(logKey, nowMs);
     r.contributors.forEach((id) =>
       memory.recordOutcome(id, `Coordinated: ${r.recommendation}`, { confidence: r.confidence })
     );
@@ -402,6 +433,9 @@ function coordinateAgents(ctx) {
     agentHealth,
     coordinationStatus,
     conflictsResolved,
+    conflicts,
+    outcomes: outcomes.done.slice(0, 20),
+    pipeline: ['aggregate', 'correlate', 'detect-conflicts', 'safety-check', 'simulate', 'rank', 'decide', 'log', 'observe-outcome'],
     traceability: recommendations.map((r) => ({
       recommendation: r.recommendation,
       contributors: r.contributorNames,
@@ -411,6 +445,14 @@ function coordinateAgents(ctx) {
       confidencePercent: r.confidencePercent,
       timestamp: r.timestamp,
       sourceChain: r.sourceChain,
+      evidence: r.evidence,
+      expectedImpact: r.expectedImpact,
+      affectedEntities: r.affectedEntities,
+      relatedEvents: r.relatedEvents,
+      executionMode: r.executionMode,
+      requiresApproval: r.requiresApproval,
+      simulation: r.simulation || null,
+      rankScore: r.rankScore,
       priority: r.priority,
     })),
     agentMemory: memory.getAllMemory(),

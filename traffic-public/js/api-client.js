@@ -83,6 +83,49 @@
       },
     },
 
+    city: {
+      state: function () { return request('/api/city/state'); },
+      status: function () { return request('/api/city/status'); },
+      entity: function (id) { return request('/api/city/entities/' + encodeURIComponent(id)); },
+      nearby: function (lat, lng, radius, types) {
+        return request('/api/city/nearby?lat=' + lat + '&lng=' + lng + '&radius=' + (radius || 1000) + (types ? '&types=' + types.join(',') : ''));
+      },
+      events: function (opts) {
+        opts = opts || {};
+        return request('/api/city/events?' + (opts.status ? 'status=' + opts.status + '&' : '') + (opts.includeAtomic ? 'includeAtomic=1' : ''));
+      },
+      event: function (id) { return request('/api/city/events/' + encodeURIComponent(id)); },
+      report: function (payload) { return request('/api/city/events', { method: 'POST', body: payload }); },
+      resolve: function (id) { return request('/api/city/events/' + encodeURIComponent(id) + '/resolve', { method: 'POST' }); },
+      congestion: function () { return request('/api/city/congestion'); },
+      predict: function (id, horizons) {
+        return request(id ? '/api/city/predict/' + encodeURIComponent(id) + (horizons ? '?horizons=' + horizons.join(',') : '') : '/api/city/predict');
+      },
+      why: function (kind, id, query) {
+        if (kind === 'decision') return request('/api/city/why/decision?' + (query || 'index=' + encodeURIComponent(id || 0)));
+        return request('/api/city/why/' + kind + '/' + encodeURIComponent(id));
+      },
+      route: function (from, to, strategy) {
+        return request('/api/city/route?from=' + from.lng + ',' + from.lat + '&to=' + to.lng + ',' + to.lat + '&strategy=' + encodeURIComponent(strategy || 'fastest'));
+      },
+      simulate: function (scenario, baselineOverride) {
+        return request('/api/city/simulate', { method: 'POST', body: { scenario: scenario, baselineOverride: baselineOverride } });
+      },
+      hospitals: function (lat, lng, n) {
+        return request('/api/city/hospitals' + (lat != null ? '?lat=' + lat + '&lng=' + lng + '&n=' + (n || 5) : ''));
+      },
+      corridors: function () { return request('/api/city/corridors'); },
+      corridor: function (id) { return request('/api/city/corridors/' + encodeURIComponent(id)); },
+      createCorridor: function (payload) { return request('/api/city/corridors', { method: 'POST', body: payload }); },
+      corridorAction: function (id, action) {
+        return request('/api/city/corridors/' + encodeURIComponent(id) + '/' + action, { method: 'POST' });
+      },
+      vehiclePosition: function (id, payload) {
+        return request('/api/city/vehicles/' + encodeURIComponent(id) + '/position', { method: 'POST', body: payload });
+      },
+      voice: function (payload) { return request('/api/city/voice', { method: 'POST', body: payload }); },
+    },
+
     dataFreshness: function () { return request('/api/data-freshness'); },
     roadClosures: function () { return request('/api/road-closures'); },
 
@@ -119,21 +162,6 @@
     if (isNaN(lat) || isNaN(lng)) return Promise.resolve('Unknown Location');
     var key = lat.toFixed(4) + ',' + lng.toFixed(4);
     if (reverseGeocodeCache[key]) return Promise.resolve(reverseGeocodeCache[key]);
-
-    // Hardcoded defaults for camera coordinates
-    if (Math.abs(lat - 28.6239) < 0.05 && Math.abs(lng - 77.2090) < 0.05) {
-      if (Math.abs(lat - 28.6239) < 0.001 && Math.abs(lng - 77.2090) < 0.001) return Promise.resolve("Junction A, Connaught Place, New Delhi");
-      if (Math.abs(lat - 28.6269) < 0.001 && Math.abs(lng - 77.2150) < 0.001) return Promise.resolve("Ring Road, Barakhamba, New Delhi");
-      if (Math.abs(lat - 28.6189) < 0.001 && Math.abs(lng - 77.2220) < 0.001) return Promise.resolve("Highway, Pragati Maidan, New Delhi");
-      if (Math.abs(lat - 28.6089) < 0.001 && Math.abs(lng - 77.2090) < 0.001) return Promise.resolve("Sector 18, Chanakyapuri, New Delhi");
-      if (Math.abs(lat - 28.6129) < 0.001 && Math.abs(lng - 77.1980) < 0.001) return Promise.resolve("Main Ave, Karol Bagh, New Delhi");
-      if (Math.abs(lat - 28.6189) < 0.001 && Math.abs(lng - 77.1960) < 0.001) return Promise.resolve("Park Rd, Rajendra Nagar, New Delhi");
-    }
-
-    // Hardcoded Raipur coordinates to match the user's example in Raipur
-    if (Math.abs(lat - 21.24584) < 0.02 && Math.abs(lng - 81.65039) < 0.02) {
-      return Promise.resolve("Pandri, Raipur, Chhattisgarh");
-    }
 
     var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&zoom=16';
     return fetch(url)

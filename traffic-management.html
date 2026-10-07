@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
+  <link rel="stylesheet" href="/public/css/city-brain.css">
   <style>
     /* ═══════════════════════════════════════════════════
        HUD COMMAND CENTER — Floating Panel Layout
@@ -615,7 +616,7 @@
       </div>
 
       <div class="tms-city-panel hidden" data-city-panel="accidents" id="panelAccidents">
-        <h3>Incidents (API)</h3>
+        <h3>Incidents &amp; hazards (correlated events)</h3>
         <div id="accidentsList"><div class="tms-empty-state">No live data available</div></div>
       </div>
 
@@ -625,12 +626,23 @@
         <input class="tms-input" id="routeFrom" placeholder="Use GPS or enter coordinates">
         <label class="tms-label" for="routeTo" style="margin-top:0.5rem;">To (destination)</label>
         <input class="tms-input" id="routeTo" placeholder="Click map or enter coordinates">
+        <label class="tms-label" for="routeStrategy" style="margin-top:0.5rem;">Strategy</label>
+        <select class="tms-input" id="routeStrategy">
+          <option value="osrm">Shortest path (classic OSRM)</option>
+          <option value="fastest">Fastest — predicted traffic</option>
+          <option value="shortest">Shortest distance</option>
+          <option value="low-congestion">Low congestion</option>
+          <option value="safest">Safest (avoid incidents/hazards)</option>
+          <option value="emergency">Emergency vehicle</option>
+          <option value="alternate">Alternate route</option>
+        </select>
         <div style="display:flex;gap:0.5rem;margin-top:0.65rem;flex-wrap:wrap;">
           <button type="button" class="tms-btn tms-btn--secondary" id="btnFromMyLocation" style="font-size:0.75rem;">Use my location as start</button>
           <button type="button" class="tms-btn tms-btn--primary" id="btnGetRoute" style="font-size:0.75rem;">Get shortest path</button>
         </div>
         <div id="routeSummary" class="hidden"></div>
         <p id="routeInfo" class="tms-mono" style="margin-top:0.5rem;font-size:0.78rem;"></p>
+        <div id="routeReasoning"></div>
       </div>
 
       <div class="tms-city-panel hidden" data-city-panel="emergency" id="panelEmergency">
@@ -714,6 +726,7 @@
   <script src="/public/js/spatial-intelligence.js"></script>
   <script src="/public/js/routing-service.js"></script>
   <script src="/public/js/voice-operations.js"></script>
+  <script src="/public/js/why-panel.js"></script>
   <script src="/public/js/city-map.js"></script>
   <script>
   (function () {

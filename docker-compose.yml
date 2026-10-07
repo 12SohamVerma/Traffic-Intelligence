@@ -1,0 +1,114 @@
+# ============================================
+# Traffic AI Platform — Docker Compose
+# Phase 10: Full stack orchestration
+#
+#   cp .env.example .env    # then set JWT_SECRET
+#   docker compose up -d --build
+#
+# Services talk over the internal network by service name (never localhost).
+# Only nginx publishes a host port.
+# ============================================
+name: traffic-ai-platform
+
+services:
+  # Nginx reverse proxy (public entry point)
+  nginx:
+    image: nginx:1.25-alpine
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      node:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - traffic-net
+
+  # Node.js backend (API, Socket.IO, static UI, agents, SQLite)
+  node:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (see .env.example)}
+      PYTHON_AI_DETECT_URL: http://flask-ai:${AI_PORT:-5000}/detect
+      SQLITE_PATH: /var/lib/traffic/traffic.db
+      TRUST_PROXY: "1"
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-900000}
+      RATE_LIMIT_AI: ${RATE_LIMIT_AI:-1500}
+      RATE_LIMIT_LOGIN: ${RATE_LIMIT_LOGIN:-20}
+      LLM_PROVIDER: ${LLM_PROVIDER:-template}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      CCTV_DIR: /data/feeds/cctv
+      LANE_DIR: /data/feeds/lane
+      SATELLITE_DIR: /data/feeds/satellite
+    volumes:
+      - db-data:/var/lib/traffic
+      # Sample frames for the rotating CCTV / lane / satellite feeds (read-only)
+      - ${CCTV_FEED_DIR:-./CCTV/valid/images}:/data/feeds/cctv:ro
+      - ${LANE_FEED_DIR:-./Vehicle Detection 2.0.v1175-testv1.yolov8/valid/images}:/data/feeds/lane:ro
+      - ${SATELLITE_FEED_DIR:-./Statellite1/train/images}:/data/feeds/satellite:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      flask-ai:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - traffic-net
+
+  # Flask YOLO inference service (internal only)
+  flask-ai:
+    build:
+      context: .
+      dockerfile: Dockerfile.ai
+      args:
+        INSTALL_ADVANCED: ${INSTALL_ADVANCED:-false}
+    environment:
+      PORT: ${AI_PORT:-5000}
+      LLM_PROVIDER: ${LLM_PROVIDER:-template}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+    expose:
+      - "${AI_PORT:-5000}"
+    volumes:
+      # YOLO weights (read-only). File names must match what ai_api.py / model_loader.py
+      # and the UI model selectors expect. Duplicates are intentional aliases.
+      - ${MODELS_DIR:-./traffic-backend/ai_models}/CCTVLAST.pt:/app/ai_models/CCTVLAST.pt:ro
+      - ${MODELS_DIR:-./traffic-backend/ai_models}/CCTVOB.pt:/app/ai_models/CCTVOB.pt:ro
+      - ${MODELS_DIR:-./traffic-backend/ai_models}/LaneMangement.pt:/app/ai_models/LaneMangement.pt:ro
+      - ${MODELS_DIR:-./traffic-backend/ai_models}/Statellite_best.pt:/app/ai_models/Statellite_best.pt:ro
+      - ${MODELS_DIR:-./traffic-backend/ai_models}/Statellite_car_detection_best.pt:/app/ai_models/Statellite_car_detection_best.pt:ro
+      - ${MODELS_DIR:-./traffic-backend/ai_models}/Statellite_last.pt:/app/ai_models/Statellite_last.pt:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT','5000'), timeout=4)"]
+      interval: 20s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    restart: unless-stopped
+    networks:
+      - traffic-net
+
+volumes:
+  db-data:
+
+networks:
+  traffic-net:
+    driver: bridge

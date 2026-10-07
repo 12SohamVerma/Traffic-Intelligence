@@ -25,7 +25,7 @@
           '</div>' +
         '</div>' +
         '<div class="feed" style="position:relative; aspect-ratio:16/10; background:#0f172a; border-radius:var(--radius-sm); overflow:hidden; border:1px solid var(--border);">' +
-          '<span class="live-badge tms-badge tms-badge--live" style="position:absolute; top:8px; left:8px; z-index:5;">LIVE</span>' +
+          '<span class="live-badge tms-badge" data-city-datastate-camera="' + cam.id + '" style="position:absolute; top:8px; left:8px; z-index:5;">…</span>' +
           '<img id="' + feedId + '" alt="' + cam.name + '" style="width:100%; height:100%; object-fit:cover;" />' +
         '</div>' +
         '<div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.5rem; font-size:0.7rem; color:var(--text-secondary);">' +
@@ -34,6 +34,7 @@
         '</div>' +
       '</div>';
     }).join('');
+    if (global.TMSDataStateBadge) global.TMSDataStateBadge.refresh();
 
     (cameras || []).forEach(function (cam) {
       var card = grid.querySelector('[data-camera-id="' + cam.id + '"]');

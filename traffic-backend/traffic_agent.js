@@ -33,8 +33,9 @@ function trafficDecisionAgent(ctx) {
       trafficLevel: 'HIGH',
       decision: 'Increase signal duration',
       recommendation: 'Extend green phase by 20 seconds at affected junction',
-      detail: `Heavy flow detected (${vehicleCount} vehicles / ${Math.round(avgCongestion * 100)}% congestion)`,
+      detail: `Heavy flow detected (${ctx.vehicleCount ?? 'n/a'} vehicles at busiest monitored road / ${Math.round(avgCongestion * 100)}% mean congestion)`,
       priority: 'high',
+      segmentId: ctx.busiestSegmentId || null,
     });
   }
 
@@ -46,6 +47,7 @@ function trafficDecisionAgent(ctx) {
       recommendation: 'Suggest alternate route',
       detail: 'Congestion propagation risk — divert traffic to secondary corridors',
       priority: 'high',
+      segmentId: ctx.busiestSegmentId || null,
     });
   }
 
@@ -187,7 +189,7 @@ function buildPrimaryOutput(decisions, ctx) {
     decision: primary?.decision || 'No action required',
     recommendation: primary?.recommendation || 'Traffic flow within normal parameters',
     emergency: !!emergency,
-    vehicleCount: ctx.vehicleCount ?? 0,
+    vehicleCount: ctx.vehicleCount ?? null,
     timestamp: new Date().toISOString(),
   };
 }
@@ -215,14 +217,11 @@ function runAgenticDecisions(input = {}) {
   if (vehicleCount == null && Array.isArray(input.detections)) {
     vehicleCount = input.detections.length;
   }
-  if (vehicleCount == null) {
-    vehicleCount = Math.round(avgCongestion * 40);
-  }
+  // No observation -> no count. Never derive a vehicle count from congestion averages.
 
   const trafficLevel = input.traffic_level ||
     input.trafficLevel ||
-    levelFromVehicleCount(vehicleCount) ||
-    levelFromRatio(avgCongestion);
+    (vehicleCount != null ? levelFromVehicleCount(vehicleCount) : levelFromRatio(avgCongestion));
 
   const ctx = {
     vehicleCount,
@@ -233,6 +232,7 @@ function runAgenticDecisions(input = {}) {
     congestion: input.congestion || [],
     predictions: input.predictions || [],
     summary: input.summary || {},
+    busiestSegmentId: input.busiestSegmentId || null,
   };
 
   const all = [

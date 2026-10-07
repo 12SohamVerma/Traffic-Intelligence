@@ -1,0 +1,385 @@
+/**
+ * City Brain orchestrator:
+ *   OBSERVE (observer) → FUSE (event correlation) → UNDERSTAND (world model, congestion)
+ *   → PREDICT (prediction service) → EXPLAIN (root cause) → SIMULATE → OPTIMIZE (routing)
+ *   → DECIDE (coordinator, outside) → RESPOND (corridors, recommendations) → LEARN (outcomes)
+ */
+const { EventStore } = require('./event_model');
+const { CongestionPipeline, levelLabel } = require('./congestion_pipeline');
+const { PredictionService } = require('./prediction_service');
+const { WorldModel } = require('./world_model');
+const { RootCauseEngine } = require('./root_cause');
+const { RoutingEngine } = require('./routing_engine');
+const { EmergencyCorridorService } = require('./emergency_corridor');
+const { SimulationEngine } = require('./simulation');
+const { Observer } = require('./observer');
+const osm = require('./osm_provider');
+const { haversine, pointToPolyline } = require('./geo');
+
+const SUGGESTION = {
+  free: 'Flow normal',
+  moderate: 'Moderate — monitor',
+  heavy: 'Heavy — consider alternate route',
+  severe: 'Severe — divert traffic',
+};
+
+class CityBrain {
+  constructor({ cameras, pythonBase, replayDir, rtspUrls, db, io, audit }) {
+    this.cameras = cameras;
+    this.db = db; // { dbRun, dbQuery }
+    this.io = io;
+    this.audit = audit || (() => {});
+    this.forecastCache = new Map();
+    this.lastFrame = new Map(); // cameraId -> { framePath, rtspUrl, frameRef, timestamp, provenance }
+
+    this.pipeline = new CongestionPipeline();
+    this.events = new EventStore({ persist: (e) => this._persistEvent(e) });
+    this.world = new WorldModel({ cameras, pipeline: this.pipeline, events: this.events });
+    this.predictions = new PredictionService({ seriesFor: (id) => this._seriesFor(id) });
+    this.corridors = new EmergencyCorridorService({
+      world: this.world,
+      pipeline: this.pipeline,
+      predictions: this.predictions,
+      onChange: (c) => this.io && this.io.emit('corridor_update', this._corridorSummary(c)),
+      persist: (c) => this._persistCorridor(c),
+      audit: (user, action, id) => this.audit(user, action, id),
+    });
+    this.world.setCorridorSource(() => this.corridors.list().map((c) => this._corridorSummary(c)));
+    this.rootCause = new RootCauseEngine({ world: this.world, pipeline: this.pipeline, events: this.events, predictions: this.predictions, corridors: this.corridors });
+    this.routing = new RoutingEngine({ world: this.world, pipeline: this.pipeline, events: this.events, predictions: this.predictions });
+    this.simulation = new SimulationEngine({ world: this.world, pipeline: this.pipeline, corridors: this.corridors });
+    this.events.onChange((e) => this.io && this.io.emit('city_event', e));
+
+    this.observer = new Observer({
+      cameras,
+      pythonBase,
+      replayDir,
+      rtspUrls,
+      intervalMs: Number(process.env.CITY_OBSERVE_INTERVAL_MS) || 5000,
+      animalScan: process.env.CITY_ANIMAL_SCAN !== 'off',
+      onObservation: (obs) => this.ingestObservation(obs),
+      onError: (camId, err) => this.world.noteFeed(camId, { lastError: err.message }),
+    });
+  }
+
+  // ---------- lifecycle ----------
+  async init() {
+    await this._restore();
+    if (process.env.CITY_OBSERVER !== 'off') this.observer.start();
+    this._loadReferenceData();
+    setInterval(() => this.events.sweep(), 30000);
+    setInterval(() => this._refreshForecasts().catch(() => {}), 30000);
+    setInterval(() => this._loadReferenceData(), 6 * 3600 * 1000);
+  }
+
+  async _loadReferenceData() {
+    const center = {
+      lat: this.cameras.reduce((s, c) => s + c.lat, 0) / this.cameras.length,
+      lng: this.cameras.reduce((s, c) => s + c.lng, 0) / this.cameras.length,
+    };
+    try {
+      const roads = await osm.loadRoads(this.cameras);
+      this.world.setRoads(roads.data);
+    } catch (err) { console.warn('[city] roads:', err.message); }
+    try {
+      const h = await osm.loadHospitals(center, Number(process.env.HOSPITAL_SEARCH_RADIUS_M) || 6000);
+      this.world.setHospitals(h);
+    } catch (err) { console.warn('[city] hospitals:', err.message); }
+  }
+
+  async _restore() {
+    if (!this.db) return;
+    const since = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    try {
+      const rows = await this.db.dbQuery('SELECT camera_id, timestamp, vehicle_count, pcu, density, score, provenance FROM city_observations WHERE timestamp >= ? ORDER BY timestamp ASC', [since]);
+      const byCam = {};
+      rows.forEach((r) => {
+        (byCam[r.camera_id] = byCam[r.camera_id] || []).push({ t: Date.parse(r.timestamp), pcu: r.pcu, vehicleCount: r.vehicle_count, density: r.density, score: r.score, provenance: r.provenance });
+      });
+      Object.entries(byCam).forEach(([cam, h]) => this.pipeline.restoreHistory(cam, h));
+    } catch (err) { console.warn('[city] restore observations:', err.message); }
+    try {
+      const ev = await this.db.dbQuery("SELECT json FROM city_events WHERE status != 'resolved' AND timestamp >= ?", [since]);
+      this.events.restore(ev.map((r) => JSON.parse(r.json)));
+    } catch (err) { console.warn('[city] restore events:', err.message); }
+    try {
+      const cs = await this.db.dbQuery("SELECT json FROM emergency_corridors WHERE state NOT IN ('COMPLETED','CANCELLED','FAILED')");
+      this.corridors.restore(cs.map((r) => JSON.parse(r.json)));
+    } catch (err) { console.warn('[city] restore corridors:', err.message); }
+  }
+
+  _persistEvent(e) {
+    if (!this.db) return;
+    this.db.dbRun(
+      'INSERT INTO city_events (event_id, kind, type, status, timestamp, json) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO UPDATE SET status = excluded.status, timestamp = excluded.timestamp, json = excluded.json',
+      [e.eventId, e.kind, e.type, e.status, e.timestamp, JSON.stringify(e)]
+    ).catch(() => {});
+  }
+
+  _persistCorridor(c) {
+    if (!this.db) return;
+    this.db.dbRun(
+      'INSERT INTO emergency_corridors (corridor_id, state, updated_at, json) VALUES (?, ?, ?, ?) ON CONFLICT(corridor_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at, json = excluded.json',
+      [c.corridorId, c.state, c.updatedAt, JSON.stringify(c)]
+    ).catch(() => {});
+  }
+
+  // ---------- OBSERVE / FUSE ----------
+  ingestObservation(obs) {
+    const cam = this.cameras.find((c) => c.id === obs.cameraId);
+    if (!cam) return null;
+    const seg = this.pipeline.ingest(obs, this.world.roads[obs.cameraId] || null);
+    if (obs.framePath || obs.rtspUrl) {
+      this.lastFrame.set(obs.cameraId, { framePath: obs.framePath, rtspUrl: obs.rtspUrl, frameRef: obs.frameRef, timestamp: obs.timestamp, provenance: obs.provenance });
+    }
+    this.world.noteFeed(obs.cameraId, { provenance: obs.provenance, lastFrameAt: obs.timestamp, lastError: null });
+    if (this.db) {
+      this.db.dbRun(
+        'INSERT INTO city_observations (camera_id, timestamp, vehicle_count, pcu, density, score, provenance) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [obs.cameraId, seg.timestamp, seg.vehicleCount, seg.pcu, seg.density, seg.score, seg.provenance]
+      ).catch(() => {});
+    }
+    this._eventsFromSegment(seg, cam);
+    if (this.io) {
+      this.io.emit('city_observation', {
+        cameraId: seg.cameraId, score: seg.score, congestionLevel: seg.congestionLevel,
+        vehicleCount: seg.vehicleCount, density: seg.density, timestamp: seg.timestamp, provenance: seg.provenance,
+      });
+    }
+    return seg;
+  }
+
+  /** Detections from other entry points (operator upload, RTSP poll). */
+  ingestDetections(cameraId, data, provenance) {
+    if (!data || !Array.isArray(data.detections)) return null;
+    return this.ingestObservation({
+      cameraId,
+      timestamp: new Date().toISOString(),
+      provenance,
+      frameRef: provenance,
+      model: 'CCTVLAST.pt',
+      detections: data.detections,
+      imageSize: data.image_size || [640, 640],
+      animalDetections: null,
+    });
+  }
+
+  _eventsFromSegment(seg, cam) {
+    const base = { latitude: cam.lat, longitude: cam.lng, entityId: cam.id, provenance: seg.provenance, timestamp: seg.timestamp };
+    if (seg.score >= 0.55) {
+      const z = seg.baseline && seg.baseline.stdCount > 0 ? (seg.vehicleCount - seg.baseline.meanCount) / seg.baseline.stdCount : null;
+      this.events.ingest({
+        ...base,
+        type: 'vehicle_density_increase',
+        source: 'yolo',
+        confidence: seg.baseConfidence,
+        severity: seg.score >= 0.8 ? 'high' : 'medium',
+        objects: Object.entries(seg.vehiclesByClass).map(([k, v]) => ({ class: k, count: v })),
+        evidence: [
+          { label: 'Vehicles detected', value: `${seg.vehicleCount} (${seg.pcu} PCU)` },
+          { label: 'Density', value: `${seg.density} of jam capacity` },
+          ...(z != null ? [{ label: 'vs baseline', value: `z=${z.toFixed(1)}` }] : []),
+        ],
+        description: `High vehicle density at ${cam.name}`,
+      });
+    }
+    if (seg.maxLaneOccupancy >= 0.6) {
+      this.events.ingest({
+        ...base,
+        type: 'lane_occupancy_high',
+        source: 'lane_ai',
+        confidence: seg.baseConfidence,
+        severity: seg.maxLaneOccupancy >= 0.85 ? 'high' : 'medium',
+        objects: [],
+        evidence: [{ label: 'Lane occupancy', value: seg.laneOccupancy.map((l) => `${l.id} ${Math.round((l.occupancy || 0) * 100)}%`).join(', ') }],
+        description: `Lane occupancy high at ${cam.name}`,
+      });
+    }
+    if (seg.animals && seg.animals.length) {
+      this.events.ingest({
+        ...base,
+        type: 'animal_on_road',
+        source: 'lane_ai',
+        confidence: Math.max(...seg.animals.map((a) => a.confidence)),
+        severity: 'high',
+        objects: seg.animals,
+        evidence: [{ label: 'Animal detected (COCO lane model)', value: seg.animals.map((a) => `${a.class} ${a.confidence}`).join(', ') }],
+        description: `${seg.animals.map((a) => a.class).join(', ')} detected on road at ${cam.name}`,
+      });
+    }
+  }
+
+  /** GPS report from a vehicle (ambulance, patrol, probe). */
+  reportVehicle(v) {
+    const rec = this.world.upsertVehicle(v);
+    if (rec.speedKmh != null && rec.speedKmh < 10 && !['ambulance', 'police', 'fire', 'fire_truck', 'emergency'].includes(rec.type)) {
+      const near = this.cameras
+        .map((c) => ({ c, d: haversine(c, rec) }))
+        .filter((x) => x.d <= 150)
+        .sort((a, b) => a.d - b.d)[0];
+      if (near) {
+        this.events.ingest({
+          type: 'speed_drop', source: 'gps', entityId: rec.id, latitude: rec.lat, longitude: rec.lng,
+          confidence: rec.accuracyM != null && rec.accuracyM <= 30 ? 0.7 : 0.5, severity: 'medium', provenance: 'gps',
+          evidence: [{ label: 'GPS speed', value: `${rec.speedKmh} km/h near ${near.c.name}` }],
+          description: `Probe vehicle slowed to ${rec.speedKmh} km/h`,
+        });
+      }
+    }
+    this.corridors.onVehiclePosition(rec.id, rec);
+    if (this.io) this.io.emit('city_vehicle', { ...rec, track: undefined });
+    return rec;
+  }
+
+  reportEvent(fields, user) {
+    return this.events.ingest({ ...fields, reportedBy: user, provenance: fields.source === 'operator' ? 'operator' : (fields.provenance || 'derived') });
+  }
+
+  // ---------- PREDICT ----------
+  _seriesFor(entityId) {
+    const camId = String(entityId).replace(/^seg-|^road-|^int-/, '');
+    const hist = this.pipeline.series(camId);
+    if (!hist.length) return null;
+    return { series: hist.map((h) => ({ t: h.t, value: h.score })), provenance: hist[hist.length - 1].provenance };
+  }
+
+  async _refreshForecasts() {
+    for (const cam of this.cameras) {
+      const f = await this.predictions.predict(`seg-${cam.id}`, [15]);
+      this.forecastCache.set(cam.id, f);
+    }
+  }
+
+  // ---------- compatibility frame for existing UI / agents ----------
+  legacyFrame() {
+    const now = Date.now();
+    const segs = this.cameras.map((c) => ({ cam: c, seg: this.pipeline.get(c.id, now) })).filter((x) => x.seg && !x.seg.stale);
+    const congestion = segs.map(({ cam, seg }) => {
+      const road = this.world.road(cam.id);
+      const g = road.geometry && road.geometry.length >= 2 ? road.geometry : null;
+      return {
+        id: seg.segmentId,
+        cameraId: cam.id,
+        name: road.displayName,
+        lat1: g ? g[0].lat : cam.lat,
+        lng1: g ? g[0].lng : cam.lng,
+        lat2: g ? g[g.length - 1].lat : cam.lat,
+        lng2: g ? g[g.length - 1].lng : cam.lng,
+        geometry: g ? g.map((p) => [p.lat, p.lng]) : null,
+        level: seg.score,
+        congestionLevel: seg.congestionLevel,
+        suggestion: SUGGESTION[seg.congestionLevel],
+        vehicleCount: seg.vehicleCount,
+        density: seg.density,
+        confidence: seg.confidence,
+        timestamp: seg.timestamp,
+        provenance: seg.provenance,
+        sourceChain: seg.sourceChain,
+      };
+    });
+    const lanes = segs.map(({ cam }) => this.world.lanes(cam.id));
+    const emergency = this.world.listVehicles({ emergencyOnly: true }).filter((v) => !v.stale);
+    const priorityVehicles = emergency.map((v) => {
+      const near = this.cameras.map((c) => ({ c, d: haversine(c, v) })).sort((a, b) => a.d - b.d)[0];
+      return {
+        id: v.id, type: v.type, lat: v.lat, lng: v.lng, heading: v.heading, speedKmh: v.speedKmh,
+        priority: v.priority || 1, cameraId: near && near.d <= 300 ? near.c.id : null,
+        provenance: v.provenance, updatedAt: v.lastSeen,
+      };
+    });
+    const predictiveWarnings = [];
+    this.forecastCache.forEach((f, camId) => {
+      const h = f && f.horizons && f.horizons.find((x) => x.horizonMin === 15 && x.available);
+      if (h && h.value >= 0.6) {
+        predictiveWarnings.push({
+          segmentId: `seg-${camId}`, name: this.world.road(camId).displayName, level: Math.round(h.value * 100),
+          horizonMin: 15, confidence: h.confidence, model: f.model,
+          warning: `Forecast ${h.level} in 15 min (score ${h.value}, ${f.model})`,
+        });
+      }
+    });
+    const dataState = this.world.dataState(segs.length, this.cameras.length);
+    const meanConf = segs.length ? segs.reduce((s, x) => s + x.seg.confidence, 0) / segs.length : 0;
+    const reliability = !segs.length ? 'none' : dataState.coverage >= 0.8 && meanConf >= 0.6 ? 'high' : dataState.coverage >= 0.5 && meanConf >= 0.4 ? 'medium' : 'low';
+    const allLanes = lanes.flatMap((j) => j.lanes);
+    return {
+      lanes,
+      priorityVehicles,
+      congestion,
+      predictiveWarnings,
+      summary: {
+        openLanes: allLanes.filter((l) => l.state === 'open').length,
+        priorityCount: priorityVehicles.length,
+        avgCongestion: congestion.length ? (congestion.reduce((s, r) => s + r.level, 0) / congestion.length).toFixed(2) : null,
+        reliability,
+        dataState: dataState.label,
+      },
+      dataState,
+      maxOccupancy: allLanes.reduce((m, l) => Math.max(m, l.occupancy || 0), 0),
+      events: this.events.list({}).filter((e) => e.status !== 'resolved').slice(0, 20),
+      corridors: this.corridors.list().filter((c) => !['COMPLETED', 'CANCELLED', 'FAILED'].includes(c.state)).map((c) => this._corridorSummary(c)),
+    };
+  }
+
+  feedHealth() {
+    const out = {};
+    this.cameras.forEach((c) => {
+      const s = this.world.camera(c.id).feed.status;
+      out[c.id] = s === 'reporting' ? 'online' : s === 'stale' ? 'stale' : 'offline';
+    });
+    return out;
+  }
+
+  yoloByCamera() {
+    const out = {};
+    this.cameras.forEach((c) => {
+      const s = this.pipeline.get(c.id);
+      if (s) out[c.id] = { vehicle_count: s.vehicleCount, traffic_level: (s.congestionLevel || '').toUpperCase(), updatedAt: s.timestamp, provenance: s.provenance };
+    });
+    return out;
+  }
+
+  freshness() {
+    const segs = this.pipeline.all();
+    const latest = (arr) => (arr.length ? arr.sort().slice(-1)[0] : null);
+    const vehicles = this.world.listVehicles();
+    return {
+      traffic: latest(segs.map((s) => s.timestamp)),
+      lanes: latest(segs.map((s) => s.timestamp)),
+      congestion: latest(segs.map((s) => s.timestamp)),
+      priority: latest(vehicles.filter((v) => ['ambulance', 'police', 'fire', 'fire_truck'].includes(v.type)).map((v) => v.lastSeen)),
+      provenance: this.world.dataState(segs.filter((s) => !s.stale).length, this.cameras.length).provenance,
+    };
+  }
+
+  closures() {
+    return this.events.list({}).filter((e) => e.status !== 'resolved' && (e.memberTypes || [e.type]).includes('road_closure')).map((e) => ({
+      id: e.eventId, name: e.description || 'Road closure', lat: e.latitude, lng: e.longitude,
+      reason: (this.events.members(e.eventId).find((m) => m.type === 'road_closure') || {}).description || 'Operator report',
+      until: null, reportedBy: (this.events.members(e.eventId)[0] || {}).reportedBy || null,
+    }));
+  }
+
+  _corridorSummary(c) {
+    return {
+      corridorId: c.corridorId, vehicleId: c.vehicleId, state: c.state, mode: c.mode, signalsChanged: c.signalsChanged,
+      destination: c.destination || null, route: c.route ? { distanceKm: c.route.distanceKm, freeFlowMin: c.route.freeFlowMin, geometry: c.route.geometry } : null,
+      intersections: (c.intersections || []).map((i) => ({ intersectionId: i.intersectionId, name: i.name, lat: i.lat, lng: i.lng, etaSec: i.etaSec, plan: i.plan })),
+      simulation: c.simulation ? { baselineEtaSec: c.simulation.baselineEtaSec, corridorEtaSec: c.simulation.corridorEtaSec, timeSavedSec: c.simulation.timeSavedSec } : null,
+      safety: c.safety ? { approvable: c.safety.approvable } : null,
+      progress: c.progress || null, updatedAt: c.updatedAt, createdAt: c.createdAt,
+    };
+  }
+
+  segmentAt(lat, lng) {
+    return this.cameras
+      .map((c) => {
+        const road = this.world.road(c.id);
+        const d = road.geometry ? pointToPolyline({ lat, lng }, road.geometry).distance : haversine({ lat, lng }, c);
+        return { cameraId: c.id, d };
+      })
+      .sort((a, b) => a.d - b.d)[0];
+  }
+}
+
+module.exports = { CityBrain, SUGGESTION, levelLabel };

@@ -1,0 +1,240 @@
+/**
+ * City Brain unit tests — no network, no framework. Run: node city/tests/city_brain.test.js
+ */
+const assert = require('assert');
+const { EventStore } = require('../event_model');
+const { CongestionPipeline } = require('../congestion_pipeline');
+const { PredictionService } = require('../prediction_service');
+const { WorldModel } = require('../world_model');
+const { RootCauseEngine } = require('../root_cause');
+const { SimulationEngine } = require('../simulation');
+const { EmergencyCorridorService, websterDelay } = require('../emergency_corridor');
+const { detectIntent } = require('../voice_intents');
+const { detectConflicts, safetyCheck, rank } = require('../../agents/coordinator_pipeline');
+
+const CAMERAS = [
+  { id: 'cam1', name: 'North - Junction A', lat: 28.6239, lng: 77.2090 },
+  { id: 'cam2', name: 'NE - Ring Road', lat: 28.6269, lng: 77.2150 },
+  { id: 'cam3', name: 'East - Highway', lat: 28.6189, lng: 77.2220 },
+];
+
+let passed = 0;
+async function test(name, fn) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`ok   ${name}`);
+  } catch (err) {
+    console.error(`FAIL ${name}\n     ${err.stack.split('\n').slice(0, 3).join('\n     ')}`);
+    process.exitCode = 1;
+  }
+}
+
+function box(x0, y0, x1, y1, cls = 'car', conf = 0.8) {
+  return { bbox: [x0, y0, x1, y1], class_name: cls, confidence: conf };
+}
+
+function build() {
+  const pipeline = new CongestionPipeline();
+  const events = new EventStore();
+  const world = new WorldModel({ cameras: CAMERAS, pipeline, events });
+  const predictions = new PredictionService({
+    seriesFor: (id) => {
+      const h = pipeline.series(id.replace('seg-', ''));
+      return h.length ? { series: h.map((x) => ({ t: x.t, value: x.score })), provenance: 'replay' } : null;
+    },
+  });
+  const corridors = new EmergencyCorridorService({ world, pipeline, predictions });
+  const rootCause = new RootCauseEngine({ world, pipeline, events, predictions, corridors });
+  const simulation = new SimulationEngine({ world, pipeline, corridors });
+  return { pipeline, events, world, predictions, corridors, rootCause, simulation };
+}
+
+function observe(b, camId, dets, t = Date.now()) {
+  return b.pipeline.ingest({
+    cameraId: camId, timestamp: new Date(t).toISOString(), provenance: 'replay', frameRef: 'test', detections: dets, imageSize: [640, 640],
+  }, { name: 'Test Road', lanes: 2, highway: 'secondary', osmId: 'osm:way/1' });
+}
+
+(async () => {
+  await test('correlation: CCTV density + lane occupancy + GPS speed drop → ONE congestion event', () => {
+    const ev = new EventStore();
+    const base = { latitude: 28.6239, longitude: 77.2090 };
+    const a = ev.ingest({ ...base, type: 'vehicle_density_increase', source: 'yolo', entityId: 'cam1', confidence: 0.7, severity: 'medium' });
+    const b = ev.ingest({ ...base, latitude: 28.6241, type: 'lane_occupancy_high', source: 'lane_ai', entityId: 'cam1', confidence: 0.6, severity: 'medium' });
+    const c = ev.ingest({ ...base, longitude: 77.2093, type: 'speed_drop', source: 'gps', entityId: 'probe-7', confidence: 0.5, severity: 'medium' });
+    assert.strictEqual(a.eventId, b.eventId);
+    assert.strictEqual(b.eventId, c.eventId);
+    const list = ev.list({});
+    assert.strictEqual(list.length, 1, 'exactly one correlated event');
+    assert.strictEqual(list[0].type, 'congestion');
+    assert.deepStrictEqual(list[0].sources.sort(), ['gps', 'lane_ai', 'yolo']);
+    assert.strictEqual(list[0].severity, 'high', '3 distinct sources bump severity');
+    // noisy-OR: 1 - 0.3*0.4*0.5 = 0.94
+    assert.strictEqual(list[0].confidence, 0.94);
+  });
+
+  await test('correlation: far-apart or different-family events stay separate; cross-links recorded', () => {
+    const ev = new EventStore();
+    ev.ingest({ latitude: 28.6239, longitude: 77.2090, type: 'vehicle_density_increase', source: 'yolo', entityId: 'cam1', confidence: 0.7 });
+    ev.ingest({ latitude: 28.6189, longitude: 77.2220, type: 'vehicle_density_increase', source: 'yolo', entityId: 'cam3', confidence: 0.7 });
+    const hz = ev.ingest({ latitude: 28.6240, longitude: 77.2091, type: 'animal_on_road', source: 'lane_ai', entityId: 'cam1', confidence: 0.8 });
+    assert.strictEqual(ev.list({}).length, 3);
+    assert.ok((hz.crossLinks || []).length === 1, 'hazard linked to nearby congestion');
+  });
+
+  await test('correlation: repeated frames from one camera do not inflate confidence', () => {
+    const ev = new EventStore();
+    for (let i = 0; i < 5; i++) ev.ingest({ latitude: 28.6239, longitude: 77.2090, type: 'vehicle_density_increase', source: 'yolo', entityId: 'cam1', confidence: 0.6 });
+    assert.strictEqual(ev.list({})[0].confidence, 0.6);
+    assert.strictEqual(ev.list({})[0].relatedEvents.length, 1, 'deduplicated into one atomic event');
+  });
+
+  await test('congestion pipeline: PCU, density, lane occupancy, source chain', () => {
+    const b = build();
+    const seg = observe(b, 'cam1', [box(0, 200, 300, 500, 'car'), box(340, 200, 640, 500, 'bus'), box(10, 10, 40, 40, 'person'), box(0, 0, 10, 10, 'car', 0.1)]);
+    assert.strictEqual(seg.vehicleCount, 2, 'low-confidence and person boxes excluded');
+    assert.strictEqual(seg.pcu, 4, 'car 1 + bus 3 (IRC:106)');
+    assert.strictEqual(seg.capacity.capacityPcu, 16, '2 lanes × 133 PCU/km × 0.06 km');
+    assert.strictEqual(seg.density, 0.25);
+    // car box covers 0.469×0.469 of the 0.5×0.6 lane zone = 0.73
+    assert.strictEqual(seg.laneOccupancy[0].occupancy, 0.73);
+    assert.ok(seg.laneOccupancy[1].occupancy >= 0.7);
+    assert.strictEqual(seg.persons, 1);
+    assert.strictEqual(seg.speedKmh, null, 'speed not observable from single frames');
+    assert.ok(seg.sourceChain.find((s) => s.stage === 'capacity' && s.lanesSource === 'osm:osm:way/1'));
+  });
+
+  await test('prediction: refuses with insufficient history, never extrapolates past observed span', async () => {
+    const b = build();
+    const t0 = Date.now() - 20 * 60000;
+    let r = await b.predictions.predict('seg-cam1');
+    assert.strictEqual(r.available, false);
+    assert.strictEqual(r.reason, 'No live data available');
+    for (let i = 0; i < 3; i++) observe(b, 'cam1', [box(0, 200, 300, 500)], t0 + i * 60000);
+    r = await b.predictions.predict('seg-cam1');
+    assert.strictEqual(r.available, false, 'only 3 buckets');
+    for (let i = 3; i < 20; i++) observe(b, 'cam1', Array.from({ length: Math.round(i / 2) }, (_, k) => box(k * 20, 200, k * 20 + 18, 260)), t0 + i * 60000);
+    r = await b.predictions.predict('seg-cam1');
+    const h = Object.fromEntries(r.horizons.map((x) => [x.horizonMin, x]));
+    assert.strictEqual(h[5].available, true);
+    assert.strictEqual(h[15].available, true);
+    assert.strictEqual(h[30].available, false, '30 min > 20 min observed');
+    assert.ok(/exceeds observed history/.test(h[60].reason));
+    assert.ok(h[5].lower <= h[5].value && h[5].value <= h[5].upper);
+  });
+
+  await test('prediction: pluggable model takes precedence', async () => {
+    const b = build();
+    observe(b, 'cam1', [box(0, 200, 300, 500)]);
+    b.predictions.registerModel({ name: 'stub', method: 'test', predict: async (s, hs) => hs.map((x) => ({ horizonMin: x, available: true, value: 0.5, lower: 0.4, upper: 0.6, confidence: 0.7 })) });
+    const r = await b.predictions.predict('seg-cam1', [5]);
+    assert.strictEqual(r.model, 'stub');
+  });
+
+  await test('simulation: deterministic, close_road redistributes demand, refuses without data', async () => {
+    const b = build();
+    await assert.rejects(() => b.simulation.run({ type: 'close_road', params: { cameraId: 'cam1' } }), /No live data available/);
+    observe(b, 'cam1', Array.from({ length: 10 }, (_, k) => box(k * 60, 200, k * 60 + 50, 300)));
+    observe(b, 'cam2', Array.from({ length: 4 }, (_, k) => box(k * 60, 200, k * 60 + 50, 300)));
+    observe(b, 'cam3', Array.from({ length: 2 }, (_, k) => box(k * 60, 200, k * 60 + 50, 300)));
+    const s1 = await b.simulation.run({ type: 'close_road', params: { cameraId: 'cam1' } });
+    const s2 = await b.simulation.run({ type: 'close_road', params: { cameraId: 'cam1' } });
+    assert.deepStrictEqual(s1.result.summary, s2.result.summary, 'deterministic');
+    assert.strictEqual(s1.result.summary.closedRoads, 1);
+    const before = s1.baseline.roads.reduce((s, r) => s + r.demand, 0);
+    const after = s1.result.roads.filter((r) => r.open).reduce((s, r) => s + r.demand, 0);
+    assert.ok(Math.abs(before - after) < 0.5, 'demand conserved');
+    assert.ok(s1.delta.meanVC > 0, 'remaining roads more loaded');
+    const inc = b.simulation.runNetwork({ type: 'incident', params: { cameraId: 'cam2', lanesBlocked: 1 } });
+    assert.ok(inc.notes[0].includes('× 0'), 'HCM factor applied');
+  });
+
+  await test('root cause: demand surge evidence vs baseline; free flow is not significant', async () => {
+    const b = build();
+    const t0 = Date.now() - 10 * 60000;
+    for (let i = 0; i < 8; i++) observe(b, 'cam1', [box(0, 200, 40, 240), box(400, 200, 440, 240), ...(i % 2 ? [box(100, 300, 140, 340)] : [])], t0 + i * 60000);
+    let why = await b.rootCause.explainSegment('cam1');
+    assert.strictEqual(why.significant, false);
+    observe(b, 'cam1', Array.from({ length: 14 }, (_, k) => box((k % 7) * 90, 150 + Math.floor(k / 7) * 160, (k % 7) * 90 + 85, 300 + Math.floor(k / 7) * 160)));
+    why = await b.rootCause.explainSegment('cam1');
+    assert.strictEqual(why.significant, true);
+    assert.strictEqual(why.primaryCause.cause, 'demand_surge');
+    assert.ok(why.primaryCause.evidence[0].value.includes('z='));
+    assert.ok(why.recommendedActions.every((a) => a.executionMode === 'recommendation'));
+    assert.ok(why.caveats.some((c) => /replay/.test(c)));
+  });
+
+  await test('root cause: no observation → No live data available', async () => {
+    const b = build();
+    const why = await b.rootCause.explainSegment('cam2');
+    assert.strictEqual(why.dataAvailable, false);
+    assert.strictEqual(why.explanation, 'No live data available');
+  });
+
+  await test('corridor: state machine, safety gate, never claims signal change', async () => {
+    const b = build();
+    observe(b, 'cam1', [box(0, 200, 300, 500)]);
+    const c = {
+      corridorId: 'cor-test', vehicleId: 'AMB-1', priority: 1, origin: { lat: 28.62, lng: 77.20 }, requested: {},
+      mode: 'RECOMMENDATION', controller: { integrated: false }, signalsChanged: false, state: 'DETECTED', history: [], createdAt: new Date().toISOString(),
+    };
+    b.world.upsertVehicle({ id: 'AMB-1', type: 'ambulance', lat: 28.62, lng: 77.20 });
+    b.corridors.corridors.set(c.corridorId, c);
+    const best = {
+      route: { distance: 3000, duration: 400, geometry: { type: 'LineString', coordinates: [[77.20, 28.62], [77.2090, 28.6239], [77.215, 28.6269]] } },
+      intersections: [{ intersectionId: 'int-cam1', cameraId: 'cam1', name: 'North - Junction A', alongM: 1000, etaSec: 130, current: { pcu: 1, persons: 0 }, predicted: null, loadX: 0.06 }],
+      linkDelaySec: 1,
+    };
+    c.route = { distanceKm: 3, freeFlowMin: 6.7, geometry: best.route.geometry };
+    c.destination = { name: 'Test Hospital', lat: 28.6269, lng: 77.215, source: 'openstreetmap' };
+    c.intersections = best.intersections.map((i) => ({ ...i, plan: { holdSec: 25, executionMode: 'RECOMMENDATION' } }));
+    c.simulation = b.corridors.simulate(best);
+    assert.ok(c.simulation.timeSavedSec > 0);
+    assert.strictEqual(c.simulation.crossTrafficImpact.vehicleDelaySec, null, 'unobserved cross traffic is not invented');
+    c.state = 'SIMULATED';
+    await assert.rejects(() => b.corridors.activate('cor-test', 'op'), /expected APPROVED/);
+    b.corridors.approve('cor-test', 'operator');
+    await b.corridors.activate('cor-test', 'operator');
+    assert.strictEqual(c.state, 'ACTIVE');
+    assert.strictEqual(c.signalsChanged, false);
+    assert.ok(/no signal has been changed/i.test(c.history[c.history.length - 1].note));
+    b.corridors.onVehiclePosition('AMB-1', { lat: 28.6269, lng: 77.215 });
+    assert.strictEqual(c.state, 'COMPLETED', 'arrival completes the corridor');
+    assert.ok(websterDelay(0.9) > websterDelay(0.1));
+  });
+
+  await test('coordinator: conflicts resolved, no-evidence proposals down-weighted, actuation = recommendation', () => {
+    const recs = [
+      { action: 'increase_signal_duration', target: 'seg-cam1', priority: 'high', confidence: 0.8, evidence: [{ label: 'x', value: '1' }] },
+      { action: 'maintain_current_signal_plan', target: 'seg-cam1', priority: 'low', confidence: 0.7, evidence: [] },
+      { action: 'alternate_route', target: 'seg-cam2', priority: 'medium', confidence: 0.6, evidence: [] },
+    ];
+    const { recommendations, conflicts } = detectConflicts(recs);
+    assert.strictEqual(conflicts.length, 1);
+    assert.strictEqual(conflicts[0].kept, 'increase_signal_duration');
+    const checked = rank(safetyCheck(recommendations, { controllerIntegrated: false }));
+    const sig = checked.find((r) => r.action === 'increase_signal_duration');
+    assert.strictEqual(sig.executionMode, 'recommendation');
+    assert.strictEqual(sig.requiresApproval, true);
+    const alt = checked.find((r) => r.action === 'alternate_route');
+    assert.strictEqual(alt.confidence, 0.3, 'no evidence → confidence halved');
+    assert.strictEqual(alt.evidenceStrength, 'none');
+  });
+
+  await test('voice: intents and unsafe commands are never executed', () => {
+    assert.strictEqual(detectIntent('Where am I?'), 'where_am_i');
+    assert.strictEqual(detectIntent("What's happening around me"), 'around_me');
+    assert.strictEqual(detectIntent('Why is traffic bad here?'), 'why_here');
+    assert.strictEqual(detectIntent('Find another route'), 'find_route');
+    assert.strictEqual(detectIntent('Take me around congestion'), 'around_congestion');
+    assert.strictEqual(detectIntent('Find fastest hospital route'), 'hospital_route');
+    assert.strictEqual(detectIntent('Show nearby incidents'), 'nearby_incidents');
+    assert.strictEqual(detectIntent('Simulate closing this road'), 'simulate_close');
+    assert.strictEqual(detectIntent('Turn the signal green'), 'unsafe_control');
+    assert.strictEqual(detectIntent('Close this road'), 'unsafe_control');
+    assert.strictEqual(detectIntent('activate the corridor'), 'unsafe_control');
+  });
+
+  console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
+})();
