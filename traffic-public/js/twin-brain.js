@@ -16,7 +16,7 @@
   var esc = UI.esc;
   var EMPTY = UI.EMPTY;
   var LOOP = ['OBSERVE', 'FUSE', 'UNDERSTAND', 'PREDICT', 'EXPLAIN', 'SIMULATE', 'OPTIMIZE', 'DECIDE', 'RESPOND', 'LEARN'];
-  var CORRIDOR_STEPS = ['DETECTED', 'ROUTING', 'PREPARING', 'SIMULATED', 'APPROVED', 'ACTIVE', 'COMPLETED'];
+  var CORRIDOR_STEPS = ['DETECTED', 'ROUTING', 'PREPARING', 'SIMULATION', 'PENDING_APPROVAL', 'APPROVED', 'ACTIVE', 'COMPLETED'];
 
   function levelColor(v) {
     if (v == null) return '#64748B';
@@ -51,8 +51,45 @@
       self._buildDocks();
       self.map.on('click', function (e) { self._onMapPick(e.latlng); });
       document.addEventListener('tms:city-voice', function (e) { self._onCityVoice(e.detail || {}); });
-      return self._refreshCity();
+      return self._refreshCity().then(function () { self._applyDeepLink(); });
     });
+  };
+
+  P._applyDeepLink = function () {
+    var params = new URLSearchParams(global.location.search);
+    var mode = params.get('mode');
+    if (mode && ['LIVE', 'PREDICTED', 'SIMULATION'].indexOf(mode) >= 0) this.setMode(mode);
+    var focus = params.get('focus');
+    if (!focus || !this.city) return;
+    var sep = focus.indexOf(':');
+    this.focusEntity(focus.slice(0, sep), focus.slice(sep + 1));
+  };
+
+  P.focusEntity = function (type, id) {
+    var c = this.city || {};
+    var hit = null;
+    if (type === 'camera' || type === 'road') {
+      hit = (c.cameras || []).filter(function (x) { return x.id === id; })[0];
+      if (hit) { this.map.flyTo([hit.lat, hit.lng], 17, { duration: 1.2 }); this.selectCamera(hit); }
+      if (type === 'road') global.TMSWhy.open('road', id);
+    } else if (type === 'event') {
+      hit = (c.events || []).filter(function (e) { return e.eventId === id; })[0];
+      if (hit) this.map.flyTo([hit.latitude, hit.longitude], 17, { duration: 1.2 });
+      global.TMSWhy.open('event', id);
+    } else if (type === 'hospital') {
+      hit = (c.hospitals || []).filter(function (h) { return h.id === id; })[0];
+      if (hit) { this.setLayer('hospitals', true); this.map.flyTo([hit.lat, hit.lng], 17, { duration: 1.2 }); }
+    } else if (type === 'vehicle') {
+      hit = (c.vehicles || []).filter(function (v) { return v.id === id; })[0];
+      if (hit) this.map.flyTo([hit.lat, hit.lng], 17, { duration: 1.2 });
+    } else if (type === 'corridor') {
+      var k = (c.corridors || []).filter(function (x) { return x.corridorId === id; })[0];
+      if (k && k.route && k.route.geometry) {
+        this.map.fitBounds(L.polyline(k.route.geometry.coordinates.map(function (x) { return [x[1], x[0]]; })).getBounds(), { padding: [40, 40] });
+        document.getElementById('cbDockEmergency').classList.add('is-open');
+      }
+      global.TMSWhy.open('corridor', id);
+    }
   };
 
   var basePoll = P._poll;
@@ -444,7 +481,13 @@
 
   P._corridorOp = function (id, op) {
     var self = this;
-    api().corridorAction(id, op).then(function (res) {
+    var body;
+    if (op === 'reject' || op === 'escalate') {
+      var note = global.prompt(op === 'reject' ? 'Reason for rejecting this corridor plan:' : 'Escalation note:');
+      if (note === null) return;
+      body = op === 'reject' ? { reason: note } : { note: note };
+    }
+    api().corridorAction(id, op, body).then(function (res) {
       if (!res.ok) global.alert((res.data && (res.data.error || res.data.message)) || 'Action failed');
       self._refreshCity();
     });
@@ -459,19 +502,32 @@
       var idx = CORRIDOR_STEPS.indexOf(k.state);
       var sim = k.simulation;
       var ops = [];
-      if (k.state === 'SIMULATED') ops.push(['approve', 'Approve', !k.safety || !k.safety.approvable]);
+      if (k.state === 'PENDING_APPROVAL') ops.push(['approve', 'Approve', !k.safety || !k.safety.approvable]);
+      if (k.state === 'PENDING_APPROVAL' || k.state === 'APPROVED') ops.push(['reject', 'Reject', false]);
       if (k.state === 'APPROVED') ops.push(['activate', 'Publish plan', false]);
+      if (['PENDING_APPROVAL', 'APPROVED', 'ACTIVE'].indexOf(k.state) >= 0) ops.push(['simulate', 'Re-simulate', false]);
       if (k.state === 'APPROVED' || k.state === 'ACTIVE') ops.push(['complete', 'Complete', false]);
-      if (['COMPLETED', 'CANCELLED', 'FAILED'].indexOf(k.state) < 0) ops.push(['cancel', 'Cancel', false]);
+      if (['COMPLETED', 'CANCELLED', 'FAILED', 'REJECTED'].indexOf(k.state) < 0) ops.push(['escalate', k.escalated ? 'Escalated' : 'Escalate', !!k.escalated]);
+      if (['COMPLETED', 'CANCELLED', 'FAILED', 'REJECTED'].indexOf(k.state) < 0) ops.push(['cancel', 'Cancel', false]);
+      var sm = k.summary || {};
       return '<div class="cb-card"><div class="cb-row" style="justify-content:space-between"><b style="font-size:0.78rem">' + esc(k.vehicleId) + ' → ' +
         esc(k.destination ? k.destination.name : '…') + '</b><span class="cb-state cb-state--' + esc(k.state) + '">' + esc(k.state) + '</span></div>' +
         '<div class="cb-steps">' + CORRIDOR_STEPS.map(function (s, i) { return '<span class="' + (i <= idx ? 'is-done' : '') + '" title="' + s + '"></span>'; }).join('') + '</div>' +
         '<dl class="cb-kv">' +
-        (k.route ? '<dt>Route</dt><dd>' + k.route.distanceKm + ' km · ' + k.route.freeFlowMin + ' min free-flow</dd>' : '') +
-        '<dt>Intersections</dt><dd>' + (k.intersections || []).length + ' monitored</dd>' +
-        (sim ? '<dt>Simulated ETA</dt><dd>' + sim.baselineEtaSec + ' s → ' + sim.corridorEtaSec + ' s (' + sim.timeSavedSec + ' s saved)</dd>' : '') +
-        '<dt>Signals changed</dt><dd>' + (k.signalsChanged ? 'Yes (controller confirmed)' : 'No — recommendation mode') + '</dd>' +
-        '</dl><div class="cb-row" style="margin-top:0.45rem">' +
+        '<dt>Distance</dt><dd>' + (sm.distanceKm != null ? sm.distanceKm + ' km' : (k.route ? k.route.distanceKm + ' km' : '—')) + '</dd>' +
+        '<dt>ETA</dt><dd>' + (sm.etaSec != null ? Math.round(sm.etaSec) + ' s with corridor · ' + Math.round(sm.baselineEtaSec) + ' s without' : '—') + '</dd>' +
+        '<dt>Est. delay</dt><dd>' + (sm.estimatedDelaySec != null ? sm.estimatedDelaySec + ' s over free-flow' : '—') + '</dd>' +
+        '<dt>Confidence</dt><dd>' + (sm.confidence != null ? Math.round(sm.confidence * 100) + '% · ' : '') + esc(sm.confidenceReason || '—') + '</dd>' +
+        (sim ? '<dt>Time saved</dt><dd>' + sim.timeSavedSec + ' s (SIMULATION)</dd>' : '') +
+        '<dt>Signals changed</dt><dd>' + (k.signalsChanged ? 'Yes (controller confirmed)' : 'No — RECOMMENDED, operator approval required') + '</dd>' +
+        '</dl>' +
+        ((k.intersections || []).length ? '<table class="cb-compare" style="margin-top:0.4rem"><tr><th>Intersection</th><th>ETA</th><th>Queue/lane</th><th>Ready</th><th>Risk</th></tr>' +
+          k.intersections.map(function (i) {
+            return '<tr title="' + esc(i.recommendedStrategy || '') + '"><td>' + esc(i.name) + '</td><td>' + i.etaSec + ' s</td><td>' +
+              (i.expectedQueuePcuPerLane != null ? i.expectedQueuePcuPerLane + ' PCU' : '—') + '</td><td>' + esc(i.readiness || '—') + '</td><td class="' + (i.risk === 'high' ? 'up' : '') + '">' + esc(i.risk || '—') + '</td></tr>';
+          }).join('') + '</table>' : '<div class="cb-note">No monitored intersection on this route.</div>') +
+        (k.escalated ? '<div class="cb-note cb-note--warn">Escalated by ' + esc(k.escalated.by) + '</div>' : '') +
+        '<div class="cb-row" style="margin-top:0.45rem">' +
         ops.map(function (o) { return '<button type="button" class="cb-btn' + (o[0] === 'approve' ? ' cb-btn--primary' : o[0] === 'cancel' ? ' cb-btn--warn' : '') + '" data-corridor-op="' + o[0] + '" data-corridor-id="' + esc(k.corridorId) + '"' + (o[2] ? ' disabled' : '') + '>' + o[1] + '</button>'; }).join('') +
         '<button type="button" class="cb-btn cb-btn--why" data-why-corridor="' + esc(k.corridorId) + '">WHY?</button></div></div>';
     }).join('');
@@ -549,6 +605,15 @@
   /** Show voice results on the twin (routes, WHY, simulations). Nothing is executed. */
   P._onCityVoice = function (d) {
     var data = d.data || {};
+    var act = d.action || {};
+    if (act.type === 'fly_to' && act.lat != null) {
+      this.map.flyTo([act.lat, act.lng], 17, { duration: 1.2 });
+      this.voiceHighlightGroup.clearLayers();
+      this.voiceHighlightGroup.addLayer(L.circleMarker([act.lat, act.lng], { radius: 12, color: '#22D3EE', weight: 3, fillOpacity: 0.25, className: 'cb-pulse-marker' }));
+      if (act.entity === 'camera') this.focusEntity('camera', act.id);
+      return;
+    }
+    if (act.type === 'show_corridor') { this.focusEntity('corridor', act.id); return; }
     if (data.plan && data.plan.selected && data.plan.selected.geometry) {
       this.navRouteGroup.clearLayers();
       var g = data.plan.selected.geometry.coordinates.map(function (x) { return [x[1], x[0]]; });

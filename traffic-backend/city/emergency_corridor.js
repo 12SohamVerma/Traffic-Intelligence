@@ -4,7 +4,8 @@
  * ambulance GPS → emergency route → intersections → traffic state → predicted state at ETA
  *   → corridor plan → simulation → safety validation → operator approval → corridor state
  *
- * States: DETECTED → ROUTING → PREPARING → SIMULATED → APPROVED → ACTIVE → COMPLETED
+ * States: DETECTED → ROUTING → PREPARING → SIMULATION → PENDING_APPROVAL → APPROVED → ACTIVE → COMPLETED
+ *         operator: approve / reject / modify (re-plan) / simulate (re-run) / escalate
  *         (+ CANCELLED, FAILED)
  *
  * No traffic-signal controller API exists in this deployment, so every corridor runs in
@@ -22,7 +23,8 @@ const { haversine, pointToPolyline, fromGeoJsonLine, polylineLength } = require(
 const { bprDelaySec, freeSpeed } = require('./root_cause');
 const { osrmAlternatives } = require('./routing_engine');
 
-const STATES = ['DETECTED', 'ROUTING', 'PREPARING', 'SIMULATED', 'APPROVED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'FAILED'];
+const STATES = ['DETECTED', 'ROUTING', 'PREPARING', 'SIMULATION', 'PENDING_APPROVAL', 'APPROVED', 'ACTIVE', 'COMPLETED', 'REJECTED', 'CANCELLED', 'FAILED'];
+const OPEN_STATES = ['DETECTED', 'ROUTING', 'PREPARING', 'SIMULATION', 'PENDING_APPROVAL', 'APPROVED', 'ACTIVE'];
 const CYCLE_S = 90;
 const GREEN_RATIO = 0.45;
 const SAT_HEADWAY_S = 2.0;
@@ -200,24 +202,61 @@ class EmergencyCorridorService {
     };
 
     this._transition(c, 'PREPARING', `${best.intersections.length} monitored intersection(s) on route`);
-    c.intersections = best.intersections.map((i) => ({
+    c.intersections = best.intersections.map((i) => this._intersectionPlan(i, c.mode));
+
+    c.simulation = this.simulate(best);
+    this._transition(c, 'SIMULATION', c.simulation.note || `Simulated: ${c.simulation.timeSavedSec} s saved vs no corridor`);
+    c.safety = this.validate(c);
+    c.summary = this._summary(c, best);
+    this._transition(c, 'PENDING_APPROVAL', c.safety.approvable ? 'Operator approval required' : 'Blocked by safety validation — operator review required');
+    return c;
+  }
+
+  _intersectionPlan(i, mode) {
+    const cur = i.current;
+    const level = i.predicted ? i.predicted.level : cur ? cur.level : null;
+    const perLane = cur ? Math.round((cur.pcu / Math.max(1, cur.lanes || 1)) * 10) / 10 : null;
+    const readiness = !cur ? 'UNKNOWN' : cur.persons >= 6 ? 'NEEDS_FIELD_CONFIRMATION' : 'READY';
+    const risk = !cur ? 'medium' : (cur.persons >= 6 || level === 'severe') ? 'high' : level === 'heavy' ? 'medium' : 'low';
+    const strategy = !cur
+      ? 'No live data — deploy field unit to hold cross traffic manually'
+      : ['free', 'light'].includes(level)
+        ? 'Light load — keep corridor approach green on arrival; no early hold needed'
+        : `Hold cross traffic from ETA-${CLEARANCE_LEAD_S}s, green for corridor approach until ETA+${HOLD_AFTER_S}s`;
+    return {
       ...i,
+      expectedQueuePcuPerLane: perLane,
+      condition: level || 'unknown',
+      readiness,
+      risk,
+      recommendedStrategy: strategy,
       plan: {
-        action: 'pre-clear approach: hold cross traffic, green for corridor approach',
+        action: strategy,
         windowStartSec: Math.max(0, i.etaSec - CLEARANCE_LEAD_S),
         windowEndSec: i.etaSec + HOLD_AFTER_S,
         holdSec: CLEARANCE_LEAD_S + HOLD_AFTER_S,
-        executionMode: c.mode,
+        executionMode: mode,
+        status: mode === 'RECOMMENDATION' ? 'RECOMMENDED' : 'PENDING_CONTROLLER',
       },
-    }));
+    };
+  }
 
-    c.simulation = this.simulate(best);
-    this._transition(c, 'SIMULATED', `Simulated: ${c.simulation.timeSavedSec} s saved vs no corridor`);
-    c.safety = this.validate(c);
-    c.awaitingApproval = c.safety.approvable;
-    this.persist(c);
-    this.onChange(c);
-    return c;
+  /** Display summary. Confidence = observed-intersection coverage × mean observation confidence. */
+  _summary(c, best) {
+    const ints = c.intersections || [];
+    const observed = ints.filter((i) => i.current);
+    const meanConf = observed.reduce((s, i) => s + (i.current.confidence || 0), 0) / Math.max(1, observed.length);
+    return {
+      ambulanceId: c.vehicleId,
+      destination: c.destination ? c.destination.name : null,
+      etaSec: c.simulation ? c.simulation.corridorEtaSec : null,
+      baselineEtaSec: c.simulation ? c.simulation.baselineEtaSec : null,
+      distanceKm: c.route ? c.route.distanceKm : null,
+      intersections: ints.length,
+      estimatedDelaySec: c.simulation ? Math.max(0, Math.round(c.simulation.corridorEtaSec - best.route.duration)) : null,
+      confidence: ints.length ? Math.round((observed.length / ints.length) * meanConf * 100) / 100 : null,
+      confidenceReason: ints.length ? `${observed.length}/${ints.length} intersections observed` : 'no monitored intersection on route — cannot be estimated',
+    };
   }
 
   simulate(best) {
@@ -303,7 +342,7 @@ class EmergencyCorridorService {
   approve(id, user) {
     const c = this.get(id);
     if (!c) return null;
-    this._requireState(c, ['SIMULATED']);
+    this._requireState(c, ['PENDING_APPROVAL']);
     c.safety = this.validate(c);
     if (!c.safety.approvable) {
       const err = new Error('safety validation failed: ' + c.safety.checks.filter((x) => x.blocking && !x.passed).map((x) => x.check).join(', '));
@@ -313,6 +352,70 @@ class EmergencyCorridorService {
     c.approvedBy = user;
     this._transition(c, 'APPROVED', `Approved by ${user}`);
     this.audit(user, 'corridor_approve', c.corridorId);
+    return c;
+  }
+
+  reject(id, user, reason) {
+    const c = this.get(id);
+    if (!c) return null;
+    this._requireState(c, ['PENDING_APPROVAL', 'APPROVED']);
+    c.rejectedBy = user;
+    c.rejectReason = reason || null;
+    this._transition(c, 'REJECTED', `Rejected by ${user}${reason ? ': ' + reason : ''}`);
+    this.audit(user, 'corridor_reject', c.corridorId);
+    return c;
+  }
+
+  /** Change destination / hospital and re-plan (back through ROUTING → … → PENDING_APPROVAL). */
+  async modify(id, user, changes) {
+    const c = this.get(id);
+    if (!c) return null;
+    this._requireState(c, ['PENDING_APPROVAL', 'APPROVED']);
+    changes = changes || {};
+    if (!changes.hospitalId && !(changes.destination && Number.isFinite(Number(changes.destination.lat)))) {
+      throw Object.assign(new Error('modify requires hospitalId or destination {lat,lng}'), { statusCode: 400 });
+    }
+    c.requested = { hospitalId: changes.hospitalId || null, destination: changes.destination || null };
+    c.approvedBy = null;
+    this.audit(user, 'corridor_modify', c.corridorId);
+    try {
+      await this.plan(c);
+    } catch (err) {
+      c.error = err.message;
+      this._transition(c, 'FAILED', err.message);
+    }
+    return c;
+  }
+
+  /** Re-run simulation and safety checks against current traffic, keeping the state. */
+  async resimulate(id, user) {
+    const c = this.get(id);
+    if (!c) return null;
+    this._requireState(c, ['PENDING_APPROVAL', 'APPROVED', 'ACTIVE']);
+    const pos = this.world.listVehicles().find((v) => v.id === c.vehicleId) || c.origin;
+    const requested = c.destination && c.destination.source === 'operator'
+      ? { destination: c.destination } : { hospitalId: c.destination ? c.destination.id : null };
+    const { best } = await this._computePlan({ lat: pos.lat, lng: pos.lng }, requested);
+    c.intersections = best.intersections.map((i) => this._intersectionPlan(i, c.mode));
+    c.simulation = this.simulate(best);
+    c.safety = this.validate(c);
+    c.summary = this._summary(c, best);
+    c.history.push({ state: c.state, at: new Date().toISOString(), note: `Re-simulated by ${user}: ${c.simulation.timeSavedSec} s saved` });
+    this.persist(c);
+    this.onChange(c);
+    this.audit(user, 'corridor_simulate', c.corridorId);
+    return c;
+  }
+
+  escalate(id, user, note) {
+    const c = this.get(id);
+    if (!c) return null;
+    this._requireState(c, OPEN_STATES);
+    c.escalated = { by: user, at: new Date().toISOString(), note: note || null };
+    c.history.push({ state: c.state, at: c.escalated.at, note: `Escalated by ${user}${note ? ': ' + note : ''}` });
+    this.persist(c);
+    this.onChange(c);
+    this.audit(user, 'corridor_escalate', c.corridorId);
     return c;
   }
 
@@ -350,7 +453,7 @@ class EmergencyCorridorService {
   cancel(id, user) {
     const c = this.get(id);
     if (!c) return null;
-    this._requireState(c, ['DETECTED', 'ROUTING', 'PREPARING', 'SIMULATED', 'APPROVED', 'ACTIVE', 'FAILED']);
+    this._requireState(c, [...OPEN_STATES, 'FAILED']);
     this._transition(c, 'CANCELLED', `Cancelled by ${user}`);
     this.audit(user, 'corridor_cancel', c.corridorId);
     return c;
@@ -358,7 +461,7 @@ class EmergencyCorridorService {
 
   /** Ambulance GPS update: progress, off-route detection, arrival. */
   onVehiclePosition(vehicleId, pos) {
-    this.list().filter((c) => c.vehicleId === vehicleId && ['SIMULATED', 'APPROVED', 'ACTIVE'].includes(c.state)).forEach((c) => {
+    this.list().filter((c) => c.vehicleId === vehicleId && ['PENDING_APPROVAL', 'APPROVED', 'ACTIVE'].includes(c.state)).forEach((c) => {
       if (!c.route || !c.route.geometry) return;
       const line = fromGeoJsonLine(c.route.geometry.coordinates);
       const hit = pointToPolyline(pos, line);
@@ -383,4 +486,4 @@ class EmergencyCorridorService {
   restore(rows) { rows.forEach((c) => this.corridors.set(c.corridorId, c)); }
 }
 
-module.exports = { EmergencyCorridorService, STATES, websterDelay };
+module.exports = { EmergencyCorridorService, STATES, OPEN_STATES, websterDelay };

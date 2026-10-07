@@ -6,6 +6,7 @@
   'use strict';
 
   var NAV_ITEMS = [
+    { href: '/city-command.html',           label: 'City Command',         id: 'city-command',          icon: '◉', primary: true },
     { href: '/traffic-dashboard.html',      label: 'Dashboard',            id: 'dashboard',             icon: '📊' },
     { href: '/traffic-management.html',     label: 'City Map',             id: 'city-map',              icon: '🗺️' },
     { href: '/index.html',                  label: 'Public Control',       id: 'public-control',        icon: '🎛️' },
@@ -18,6 +19,7 @@
   ];
 
   var PATH_MAP = {
+    'city-command.html': 'city-command',
     'traffic-dashboard.html': 'dashboard',
     'traffic-management.html': 'city-map',
     'index.html': 'public-control',
@@ -37,8 +39,8 @@
 
   function getTimestamp() {
     var now = new Date();
-    var h = String(now.getHours()).padStart(2, '0');
-    var m = String(now.getMinutes()).padStart(2, '0');
+    var h = String(now.getUTCHours()).padStart(2, '0');
+    var m = String(now.getUTCMinutes()).padStart(2, '0');
     return h + ':' + m + ' UTC';
   }
 
@@ -59,7 +61,7 @@
 
     // System status indicator
     html += '<div class="tms-nav__status" style="display:flex;align-items:center;gap:0.4rem;margin-right:0.5rem;">';
-    html += '<span class="tms-status-dot tms-status-dot--online" style="width:6px;height:6px;"></span>';
+    html += '<span class="tms-status-dot" id="navSysDot" title="System health: checking…" style="width:6px;height:6px;background:#64748B;"></span>';
     html += '<span style="font-size:0.65rem;color:#64748B;font-family:\'JetBrains Mono\',monospace;letter-spacing:0.04em;" id="navSysClock">' + getTimestamp() + '</span>';
     html += '</div>';
 
@@ -100,6 +102,22 @@
       var el = document.getElementById('navSysClock');
       if (el) el.textContent = getTimestamp();
     }, 30000);
+
+    // Status dot reflects measured system health (/api/monitoring/metrics), never a constant
+    function refreshHealth() {
+      fetch('/api/monitoring/metrics', { credentials: 'include' }).then(function (r) { return r.json(); }).then(function (m) {
+        var dot = document.getElementById('navSysDot');
+        if (!dot) return;
+        var color = m.overall === 'HEALTHY' ? '#10B981' : m.overall === 'DEGRADED' ? '#F59E0B' : '#64748B';
+        dot.style.background = color;
+        dot.title = 'System health: ' + (m.overall || 'UNKNOWN');
+      }).catch(function () {
+        var dot = document.getElementById('navSysDot');
+        if (dot) { dot.style.background = '#EF4444'; dot.title = 'System health: OFFLINE'; }
+      });
+    }
+    refreshHealth();
+    setInterval(refreshHealth, 60000);
 
     return container;
   }

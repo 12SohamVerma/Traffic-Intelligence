@@ -192,7 +192,7 @@ function observe(b, camId, dets, t = Date.now()) {
     c.simulation = b.corridors.simulate(best);
     assert.ok(c.simulation.timeSavedSec > 0);
     assert.strictEqual(c.simulation.crossTrafficImpact.vehicleDelaySec, null, 'unobserved cross traffic is not invented');
-    c.state = 'SIMULATED';
+    c.state = 'PENDING_APPROVAL';
     await assert.rejects(() => b.corridors.activate('cor-test', 'op'), /expected APPROVED/);
     b.corridors.approve('cor-test', 'operator');
     await b.corridors.activate('cor-test', 'operator');
@@ -234,6 +234,95 @@ function observe(b, camId, dets, t = Date.now()) {
     assert.strictEqual(detectIntent('Turn the signal green'), 'unsafe_control');
     assert.strictEqual(detectIntent('Close this road'), 'unsafe_control');
     assert.strictEqual(detectIntent('activate the corridor'), 'unsafe_control');
+  });
+
+  await test('voice: camera, corridor, route-why and policy intents', () => {
+    assert.strictEqual(detectIntent('Show camera 42'), 'show_camera');
+    assert.strictEqual(detectIntent('Show ambulance corridor'), 'show_corridor');
+    assert.strictEqual(detectIntent('Why did the AI choose this route?'), 'why_route');
+    assert.strictEqual(detectIntent('What is the procedure for a green corridor?'), 'policy');
+  });
+
+  await test('events: EVT ids, lifecycle DETECTED→CORRELATED→INVESTIGATING→RESOLVED, timeline, search', () => {
+    const ev = new EventStore();
+    const base = { latitude: 28.6239, longitude: 77.2090 };
+    const e = ev.ingest({ ...base, type: 'accident', source: 'operator', confidence: 0.8, severity: 'high', description: 'two-car collision' });
+    assert.ok(/^EVT-\d{4}-[0-9A-F]{6}$/.test(e.eventId), e.eventId);
+    assert.ok(/^OBS-/.test(e.relatedEvents[0]));
+    assert.strictEqual(e.lifecycle, 'DETECTED');
+    ev.ingest({ ...base, type: 'cctv_blockage', source: 'cctv', entityId: 'cam1', confidence: 0.6 });
+    assert.strictEqual(e.lifecycle, 'CORRELATED');
+    ev.transition(e.eventId, 'INVESTIGATING', 'operator', 'unit dispatched');
+    assert.strictEqual(e.sticky, true, 'operator-owned events are not auto-resolved');
+    assert.throws(() => ev.transition(e.eventId, 'DETECTED', 'op'), /lifecycle must be one of/);
+    ev.note(e.eventId, 'Decision', 'divert traffic', 'coordinator');
+    ev.note(e.eventId, 'Decision', 'divert traffic', 'coordinator');
+    assert.strictEqual(e.timeline.filter((t) => t.stage === 'Decision').length, 1, 'decision notes de-duplicated');
+    assert.strictEqual(ev.search('collision').length, 1);
+    assert.strictEqual(ev.search('investigating accident').length, 1);
+    ev.transition(e.eventId, 'RESOLVED', 'operator');
+    assert.deepStrictEqual(e.timeline.map((t) => t.stage), ['Detected', 'Correlated', 'Investigating', 'Decision', 'Resolved']);
+  });
+
+  await test('prediction: probability and confidence come from the residual error model', async () => {
+    const b = build();
+    const t0 = Date.now() - 20 * 60000;
+    for (let i = 0; i < 20; i++) observe(b, 'cam1', Array.from({ length: 4 + (i % 3) }, (_, k) => box(k * 30, 200, k * 30 + 25, 240)), t0 + i * 60000);
+    const r = await b.predictions.predict('seg-cam1', [5]);
+    const h = r.horizons[0];
+    assert.strictEqual(h.available, true);
+    assert.ok(h.probability >= 0 && h.probability <= 1);
+    assert.ok(h.confidence >= 0 && h.confidence <= 1);
+    assert.strictEqual(h.predictedLevel, h.level.toUpperCase());
+    assert.ok(h.factors.length === 3 && h.sigma > 0);
+    assert.ok(h.value < 0.6 ? h.probability < 0.5 : h.probability >= 0.5, 'P(heavy+) consistent with point forecast');
+  });
+
+  await test('traffic state: FREE/LIGHT/MODERATE/HEAVY/SEVERE and unknown', () => {
+    const { levelLabel } = require('../congestion_pipeline');
+    assert.deepStrictEqual([0.1, 0.3, 0.5, 0.7, 0.9].map(levelLabel), ['free', 'light', 'moderate', 'heavy', 'severe']);
+    assert.strictEqual(levelLabel(null), 'unknown');
+  });
+
+  await test('corridor overrides: reject and escalate are audited; states use PENDING_APPROVAL', async () => {
+    const audits = [];
+    const b = build();
+    b.corridors.audit = (u, a, id) => audits.push(a + ':' + id);
+    const c = { corridorId: 'cor-x', vehicleId: 'AMB-2', origin: { lat: 28.62, lng: 77.2 }, requested: {}, mode: 'RECOMMENDATION', controller: { integrated: false }, signalsChanged: false, state: 'PENDING_APPROVAL', history: [], createdAt: new Date().toISOString() };
+    b.corridors.corridors.set(c.corridorId, c);
+    b.corridors.escalate('cor-x', 'op', 'hospital full');
+    assert.strictEqual(c.escalated.note, 'hospital full');
+    b.corridors.reject('cor-x', 'op', 'route unsafe');
+    assert.strictEqual(c.state, 'REJECTED');
+    assert.throws(() => b.corridors.approve('cor-x', 'op'), /expected PENDING_APPROVAL/);
+    assert.deepStrictEqual(audits, ['corridor_escalate:cor-x', 'corridor_reject:cor-x']);
+    const plan = b.corridors._intersectionPlan({ intersectionId: 'int-cam1', etaSec: 60, current: { pcu: 12, lanes: 2, persons: 7, level: 'heavy', confidence: 0.7 }, predicted: null }, 'RECOMMENDATION');
+    assert.strictEqual(plan.expectedQueuePcuPerLane, 6);
+    assert.strictEqual(plan.readiness, 'NEEDS_FIELD_CONFIRMATION');
+    assert.strictEqual(plan.risk, 'high');
+    assert.strictEqual(plan.plan.status, 'RECOMMENDED');
+  });
+
+  await test('knowledge base: BM25 retrieval answers with source references', () => {
+    const path = require('path');
+    const { KnowledgeBase } = require('../knowledge');
+    const kb = new KnowledgeBase([{ dir: path.join(__dirname, '..', '..', '..', 'knowledge'), kind: 'knowledge' }]);
+    const r = kb.ask('Can a corridor change traffic signals?');
+    assert.ok(r.sources.length > 0);
+    assert.ok(r.sources[0].file.startsWith('knowledge/'));
+    assert.ok(/\[1\]/.test(r.answer));
+    assert.strictEqual(kb.ask('zebra unicorn quantum').sources.length, 0);
+  });
+
+  await test('API aliases map domain namespaces onto existing handlers', () => {
+    const { aliasMiddleware } = require('../../api_aliases');
+    const run = (method, url) => { const req = { method, url }; aliasMiddleware(req, { setHeader() {} }, () => {}); return req.url; };
+    assert.strictEqual(run('GET', '/api/traffic/state'), '/api/city/congestion');
+    assert.strictEqual(run('GET', '/api/incidents?status=active'), '/api/city/events?status=active&family=incident');
+    assert.strictEqual(run('POST', '/api/green-corridor/cor-1/approve'), '/api/city/corridors/cor-1/approve');
+    assert.strictEqual(run('POST', '/api/simulation/run'), '/api/city/simulate');
+    assert.strictEqual(run('GET', '/api/agents'), '/api/ai/multi-agent');
+    assert.strictEqual(run('GET', '/api/health'), '/api/health', 'unrelated routes untouched');
   });
 
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

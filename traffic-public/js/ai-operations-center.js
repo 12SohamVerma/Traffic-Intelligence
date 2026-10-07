@@ -9,6 +9,13 @@
   var timeline = [];
   var MAX_TIMELINE = 40;
   var activeAgentsList = [];
+  // agent graph id -> proposals submitted in the latest coordination round (drives link animation)
+  var proposingAgents = {};
+  var coordinatorHasDecision = false;
+  var AGENT_GRAPH_ID = {
+    traffic_control: 'traffic', emergency_response: 'emergency', routing: 'routing', congestion_prediction: 'prediction',
+    cctv_monitoring: 'cctv', infrastructure_health: 'infrastructure', incident_detection: 'incident', policy_compliance: 'policy', llm_agent: 'llm',
+  };
 
   /* ── Agent Graph state ── */
   var agentGraphRAF = null;
@@ -43,8 +50,9 @@
       for (var p = 0; p < 3; p++) {
         particles.push({
           agentIdx: idx,
+          slot: p,
           progress: p / 3,
-          speed: 0.003 + Math.random() * 0.002,
+          speed: 0.004,
           ax: ax, ay: ay
         });
       }
@@ -100,7 +108,7 @@
       }
 
       graphTime += 0.016;
-      coordinatorPulse = (coordinatorPulse + 0.02) % (Math.PI * 2);
+      if (coordinatorHasDecision) coordinatorPulse = (coordinatorPulse + 0.02) % (Math.PI * 2);
 
       // Clear with dark background
       ctx.fillStyle = '#040914';
@@ -121,7 +129,7 @@
         var angle = (idx * (360 / agents.length) - 90) * Math.PI / 180;
         var ax = cx + radius * Math.cos(angle);
         var ay = cy + radius * Math.sin(angle);
-        var isActive = activeAgentsList.indexOf(ag.id) >= 0;
+        var isActive = (proposingAgents[ag.id] || 0) > 0;
 
         ctx.beginPath();
         ctx.moveTo(cx, cy);
@@ -138,10 +146,13 @@
       ctx.save();
       particles.forEach(function (p) {
         var ag = agents[p.agentIdx];
-        var isActive = activeAgentsList.indexOf(ag.id) >= 0;
+        var proposals = proposingAgents[ag.id] || 0;
+        var isActive = proposals > 0;
+        if (!isActive) return; // no proposals → no communication shown
+        if ((p.slot || 0) >= Math.min(3, proposals)) return;
 
         // Update position
-        p.progress += p.speed * (isActive ? 1.8 : 0.5);
+        p.progress += p.speed * 1.8;
         if (p.progress > 1) p.progress -= 1;
 
         var angle = (p.agentIdx * (360 / agents.length) - 90) * Math.PI / 180;
@@ -640,6 +651,13 @@
       var statusEl = pill.querySelector('.status');
       if (statusEl) statusEl.textContent = 'Offline';
     });
+
+    proposingAgents = {};
+    health.forEach(function (h) {
+      var gid = AGENT_GRAPH_ID[h.agentId];
+      if (gid) proposingAgents[gid] = h.proposalCount || 0;
+    });
+    coordinatorHasDecision = ((ma.recommendations || []).length > 0);
 
     health.forEach(function (h) {
       var name = String(h.agentId || h.agentName || '').toLowerCase()

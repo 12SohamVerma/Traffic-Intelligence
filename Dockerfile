@@ -16,6 +16,7 @@ RUN cd traffic-backend && npm ci --omit=dev && npm cache clean --force
 COPY traffic-backend/ ./traffic-backend/
 COPY traffic-public/ ./traffic-public/
 COPY *.html ./
+COPY knowledge/ ./knowledge/
 
 # SQLite lives outside the statically served /app tree; mounted as a volume by compose
 RUN mkdir -p /var/lib/traffic && chown -R node:node /var/lib/traffic /app/traffic-backend

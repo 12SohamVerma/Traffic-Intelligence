@@ -14,6 +14,7 @@ const monitoring = require('./monitoring');
 const axios = require('axios');
 const { CityBrain } = require('./city/city_brain');
 const { registerCityRoutes } = require('./city/routes');
+const metrics = require('./metrics');
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const PYTHON_AI_BASE =(process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect').replace(/\/detect(\?.*)?$/i, '');
@@ -164,11 +165,14 @@ const loginLimiter = rateLimit({
 });
 
 app.use(helmet({ contentSecurityPolicy: false }));
+app.use(metrics.middleware);
 app.use(cors({ origin: CORS_ORIGIN, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
 
+app.use(require('./api_aliases').aliasMiddleware);
 app.use('/api/ai/', apiLimiter);
+app.use('/api/city/', apiLimiter);
 app.use('/api/login', loginLimiter);
 
 // The static root below is the project root, which also holds backend source, the SQLite DB and model weights.
@@ -203,6 +207,8 @@ app.get('/ai-view.html', (req, res) => {
   res.redirect(302, '/ai-operations-center.html');
 });
 
+app.get('/favicon.ico', (req, res) => res.status(204).end());
+
 app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'traffic-public', 'sw.js'));
 });
@@ -210,7 +216,7 @@ app.get('/sw.js', (req, res) => {
 // Default route: redirect to login
 app.get('/', (req, res) => {
   if (getSession(req)) {
-    return res.redirect('/traffic-dashboard.html');
+    return res.redirect('/city-command.html');
   }
   res.redirect('/login.html');
 });
@@ -259,7 +265,7 @@ app.post('/api/login', async (req, res) => {
       path: '/'
     });
 
-    res.json({ ok: true, username: user.username, role: user.role, redirect: '/traffic-dashboard.html' });
+    res.json({ ok: true, username: user.username, role: user.role, redirect: '/city-command.html' });
   } catch (err) {
     console.error('Login error:', err.message);
     res.status(500).json({ ok: false, message: 'Internal server error.' });
@@ -540,6 +546,14 @@ app.get('/api/monitoring/bridge', (req, res) => {
   res.json(monitoring.getBridgeMetrics());
 });
 
+app.get('/api/monitoring/metrics', async (req, res) => {
+  try {
+    res.json(await metrics.snapshot({ dbQuery, io, brain, monitoring }));
+  } catch (err) {
+    res.status(500).json({ error: 'metrics unavailable' });
+  }
+});
+
 app.get('/api/monitoring/summary', async (req, res) => {
   if (!monitoring.getMonitoringSummary().health) {
     await monitoring.probeServices();
@@ -605,6 +619,10 @@ app.post('/detect-json', async (req, res) => {
     });
     const data = response.data;
     cacheYoloDetection(req.query.camera_id || 'cam1', data, req.query.camera_id ? 'upload' : null);
+    if (String(req.query.type || '').toLowerCase() === 'satellite' && data && Array.isArray(data.detections)) {
+      const m = path.basename(String(req.query.model || 'Statellite_best.pt'));
+      brain.perception.record({ source: 'satellite_ai', model: m.toLowerCase().endsWith('.pt') ? m : 'Statellite_best.pt', location: null, provenance: 'upload', detections: data.detections });
+    }
     return res.json(data);
   } catch (error) {
     const status = error?.response?.status || 502;
@@ -691,7 +709,7 @@ app.post('/detect', async (req, res) => {
 // Lanes, congestion and priority vehicles come only from the City Brain (YOLO observations,
 // GPS reports, operator reports). Nothing here is simulated; missing data stays empty/null.
 
-const LEVEL_TO_TRAFFIC = { free: 'LOW', moderate: 'MEDIUM', heavy: 'HIGH', severe: 'HIGH' };
+const LEVEL_TO_TRAFFIC = { free: 'LOW', light: 'LOW', moderate: 'MEDIUM', heavy: 'HIGH', severe: 'HIGH' };
 
 function getAgentInput() {
   const city = brain.legacyFrame();
@@ -752,6 +770,10 @@ function getAgenticDecisions() {
 function getMultiAgentFrame() {
   const input = getAgentInput();
   const coordinated = coordinateAgents(input);
+  (coordinated.recommendations || []).forEach((r) => {
+    (r.relatedEvents || []).forEach((eid) => brain.events.note(eid, 'Decision',
+      `${r.recommendation} (${r.executionMode || 'advisory'})`, 'coordinator'));
+  });
   return coordinated;
 }
 

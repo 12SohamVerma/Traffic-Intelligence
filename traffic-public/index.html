@@ -169,7 +169,9 @@
           <p class="tms-page-desc" style="margin: 0.25rem 0 0 0;">Verbatim 360° feeds. High-priority AI detection & camera walls.</p>
         </div>
         <div style="display: flex; gap: 0.5rem; align-items: center;">
-          <span class="tms-glow-chip tms-glow-chip--active" id="yoloGlobalBadge">YOLO ONLINE</span>
+          <label for="cctvSearch" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);">Search cameras</label>
+          <input type="search" id="cctvSearch" class="tms-input" placeholder="Search camera / road / place" style="width:220px;font-size:0.78rem;">
+          <span class="tms-glow-chip" id="yoloGlobalBadge">YOLO: checking…</span>
           <button type="button" class="tms-btn tms-btn--secondary" id="btnCctvFullscreen">📺 Fullscreen SOC</button>
         </div>
       </div>
@@ -187,8 +189,8 @@
             <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.8rem;">
               <div style="display: flex; justify-content: space-between;"><span>Active Model:</span><strong class="tms-mono" style="color: var(--primary);">CCTVLAST.pt</strong></div>
               <div style="display: flex; justify-content: space-between;"><span>Worker State:</span><strong class="tms-mono" style="color: var(--success);">PERSISTENT BRIDGE</strong></div>
-              <div style="display: flex; justify-content: space-between;"><span>Avg Latency:</span><strong class="tms-mono" id="yoloAvgLatency">42 ms</strong></div>
-              <div style="display: flex; justify-content: space-between;"><span>Detections/Sec:</span><strong class="tms-mono">24 fps</strong></div>
+              <div style="display: flex; justify-content: space-between;"><span>Mean inference:</span><strong class="tms-mono" id="yoloAvgLatency">—</strong></div>
+              <div style="display: flex; justify-content: space-between;"><span>Objects detected (recent window):</span><strong class="tms-mono" id="yoloDetVolume">—</strong></div>
             </div>
           </div>
 
@@ -596,13 +598,37 @@
       TMSCctv.flashCameraCard(alert.cameraId);
     }
 
+    // Measured values only: YOLO inference time, model state and detection volume.
     function updateSocStats() {
-      fetch('/api/monitoring/bridge')
+      fetch('/api/monitoring/metrics', { credentials: 'include' })
         .then(function(r) { return r.json(); })
-        .then(function(data) {
+        .then(function(m) {
+          var y = (m.components && m.components.yolo) || {};
           var latencyEl = document.getElementById('yoloAvgLatency');
-          if (latencyEl) {
-            latencyEl.textContent = (data.averageLatency || 42) + ' ms';
+          if (latencyEl) latencyEl.textContent = y.inferenceMs && y.inferenceMs.mean != null ? y.inferenceMs.mean + ' ms (' + y.inferenceMs.samples + ' frames)' : 'No live data available';
+          var badge = document.getElementById('yoloGlobalBadge');
+          if (badge) {
+            badge.textContent = 'YOLO ' + (y.state || 'UNKNOWN') + (y.modelsLoaded != null ? ' · ' + y.modelsLoaded + ' models' : '');
+            badge.className = 'tms-glow-chip' + (y.state === 'HEALTHY' ? ' tms-glow-chip--active' : '');
+          }
+        }).catch(function() {
+          var badge = document.getElementById('yoloGlobalBadge');
+          if (badge) badge.textContent = 'YOLO UNKNOWN';
+        });
+      fetch('/api/city/detections?limit=30', { credentials: 'include' })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          var totals = (d.volume && d.volume.totals) || {};
+          var sum = Object.keys(totals).reduce(function (s, k) { return s + totals[k]; }, 0);
+          var volEl = document.getElementById('yoloDetVolume');
+          if (volEl) volEl.textContent = sum ? sum + ' since ' + new Date(d.volume.since).toLocaleTimeString() : 'No live data available';
+          var list = document.getElementById('socDetectionsList');
+          if (list) {
+            list.innerHTML = (d.detections || []).length ? d.detections.map(function (r) {
+              return '<div class="tms-alert-item" style="font-size:0.75rem;"><strong>' + esc(r.objectCount + ' × ' + r.objectType) + '</strong> · ' +
+                esc(r.location ? r.location.name : 'not geo-referenced') + ' · ' + esc(r.source) + ' · ' + Math.round(r.confidence * 100) + '%' +
+                ' <span class="tms-mono">' + esc((r.metadata && r.metadata.provenance || '').toUpperCase()) + ' ' + esc(new Date(r.timestamp).toLocaleTimeString()) + '</span></div>';
+            }).join('') : '<div class="tms-empty-state">No live data available</div>';
           }
         }).catch(function() {});
     }

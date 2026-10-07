@@ -139,6 +139,29 @@ function initTables() {
       provenance TEXT
     )`);
     db.run('CREATE INDEX IF NOT EXISTS idx_city_obs_cam_ts ON city_observations (camera_id, timestamp)');
+    db.run(`CREATE TABLE IF NOT EXISTS detections (
+      detection_id TEXT PRIMARY KEY,
+      source TEXT,
+      model TEXT,
+      timestamp TEXT,
+      camera_id TEXT,
+      lat REAL,
+      lng REAL,
+      object_type TEXT,
+      object_count INTEGER,
+      confidence REAL,
+      provenance TEXT,
+      json TEXT
+    )`);
+    db.run('CREATE INDEX IF NOT EXISTS idx_detections_ts ON detections (timestamp)');
+    db.run(`CREATE TABLE IF NOT EXISTS simulation_results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT,
+      scenario_type TEXT,
+      requested_by TEXT,
+      provenance TEXT,
+      json TEXT
+    )`);
     db.run(`CREATE TABLE IF NOT EXISTS emergency_corridors (
       corridor_id TEXT PRIMARY KEY,
       state TEXT,

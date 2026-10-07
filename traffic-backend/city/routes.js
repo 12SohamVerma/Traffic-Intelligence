@@ -60,10 +60,24 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
   }));
 
   // ----- events -----
-  app.get('/api/city/events', (req, res) => send(res, () => ({
-    events: brain.events.list({ status: req.query.status, family: req.query.family, includeAtomic: req.query.includeAtomic === '1' }),
-  })));
-  app.get('/api/city/events/:id', (req, res) => send(res, () => brain.world.incidentRelationships(req.params.id)));
+  app.get('/api/city/events', (req, res) => send(res, () => {
+    let list = req.query.q
+      ? brain.events.search(String(req.query.q).slice(0, 120))
+      : brain.events.list({ status: req.query.status, family: req.query.family, includeAtomic: req.query.includeAtomic === '1' });
+    if (req.query.q && req.query.family) list = list.filter((e) => e.family === req.query.family);
+    return { events: brain.enrichEvents(list) };
+  }));
+  app.post('/api/city/events/:id/lifecycle', requireRole(OPERATOR), (req, res) => send(res, () => {
+    const b = req.body || {};
+    const e = brain.events.transition(req.params.id, b.state, userOf(req), b.note ? String(b.note).slice(0, 300) : null);
+    if (e) brain.audit(userOf(req), 'event_' + String(b.state).toLowerCase(), e.eventId);
+    return e ? { ok: true, event: e } : null;
+  }));
+  app.get('/api/city/events/:id', (req, res) => send(res, () => {
+    const rel = brain.world.incidentRelationships(req.params.id);
+    if (!rel) return null;
+    return { ...rel, event: { ...rel.event, priority: brain.prioritize(rel.event) } };
+  }));
   app.get('/api/city/events/:id/affected-roads', (req, res) => send(res, () => {
     const roads = brain.world.affectedRoads(req.params.id, Number(req.query.radius) || 400);
     return roads ? { eventId: req.params.id, roads } : null;
@@ -88,6 +102,7 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
   }));
   app.post('/api/city/events/:id/resolve', requireRole(OPERATOR), (req, res) => send(res, () => {
     const e = brain.events.resolve(req.params.id, userOf(req));
+    if (e) brain.audit(userOf(req), 'event_resolve', e.eventId);
     return e ? { ok: true, event: e } : null;
   }));
 
@@ -141,7 +156,7 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
       safety: c.safety,
       predictedImpact: sim || null,
       confidence: c.safety && c.safety.approvable ? 0.8 : 0.4,
-      recommendedActions: c.state === 'SIMULATED' && c.safety && c.safety.approvable
+      recommendedActions: c.state === 'PENDING_APPROVAL' && c.safety && c.safety.approvable
         ? [{ action: 'approve_corridor', text: 'Operator review and approval', executionMode: c.mode }]
         : [],
       explanation: [
@@ -192,10 +207,24 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
   app.get('/api/city/route/strategies', (req, res) => res.json({ strategies: STRATEGIES }));
 
   // ----- simulation -----
-  app.post('/api/city/simulate', (req, res) => send(res, () => {
+  app.post('/api/city/simulate', (req, res) => send(res, async () => {
     const b = req.body || {};
-    return brain.simulation.run(b.scenario, { baselineOverride: b.baselineOverride });
+    const out = await brain.simulation.run(b.scenario, { baselineOverride: b.baselineOverride });
+    out.label = 'SIMULATION';
+    if (brain.db) {
+      brain.db.dbRun('INSERT INTO simulation_results (timestamp, scenario_type, requested_by, provenance, json) VALUES (?, ?, ?, ?, ?)',
+        [new Date().toISOString(), b.scenario.type, userOf(req), out.provenance || 'derived', JSON.stringify({ scenario: out.scenario, delta: out.delta, notes: out.notes })]).catch(() => {});
+    }
+    return out;
   }));
+  app.get('/api/city/simulate/history', (req, res) => send(res, async () => ({
+    results: brain.db ? (await brain.db.dbQuery('SELECT id, timestamp, scenario_type, requested_by, provenance, json FROM simulation_results ORDER BY id DESC LIMIT ?', [Math.min(100, Number(req.query.limit) || 20)]))
+      .map((r) => ({ ...r, json: undefined, ...JSON.parse(r.json) })) : [],
+  })));
+  app.get('/api/city/detections', (req, res) => send(res, () => ({
+    detections: brain.perception.recent({ cameraId: req.query.cameraId, source: req.query.source, objectType: req.query.objectType, limit: Number(req.query.limit) || 100 }),
+    volume: brain.perception.volume(),
+  })));
   app.get('/api/city/simulate/scenarios', (req, res) => res.json({ scenarios: SCENARIOS }));
 
   // ----- emergency mobility -----
@@ -210,6 +239,11 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
   ['approve', 'activate', 'complete', 'cancel'].forEach((op) => {
     app.post(`/api/city/corridors/:id/${op}`, requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors[op](req.params.id, userOf(req), req.body && req.body.note)));
   });
+  // Human override: reject / modify (re-plan) / simulate (re-run) / escalate — all audited
+  app.post('/api/city/corridors/:id/reject', requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors.reject(req.params.id, userOf(req), (req.body || {}).reason)));
+  app.post('/api/city/corridors/:id/modify', requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors.modify(req.params.id, userOf(req), req.body || {})));
+  app.post('/api/city/corridors/:id/simulate', requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors.resimulate(req.params.id, userOf(req))));
+  app.post('/api/city/corridors/:id/escalate', requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors.escalate(req.params.id, userOf(req), (req.body || {}).note)));
 
   // ----- per-camera annotated frame (the camera's own last observed frame, cached per frame) -----
   const frameCache = new Map();
@@ -247,9 +281,66 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
     }
   });
 
+  // ----- global search / command -----
+  app.get('/api/city/search', (req, res) => send(res, () => {
+    const raw = String(req.query.q || '').trim();
+    if (!raw || raw.length > 120) throw Object.assign(new Error('q required (max 120 chars)'), { statusCode: 400 });
+    const q = raw.toLowerCase();
+    const results = [];
+    const twin = (type, id) => '/traffic-digital-twin.html?focus=' + encodeURIComponent(type + ':' + id);
+    const num = (q.match(/(?:camera|cam)[^0-9]*([0-9]+)/) || [])[1];
+    brain.cameras.forEach((c, idx) => {
+      const place = brain.world.places[c.id];
+      const hay = [c.id, c.name, place && place.label].filter(Boolean).join(' ').toLowerCase();
+      if ((num && (c.id === 'cam' + num || String(idx + 1) === num)) || hay.includes(q)) {
+        results.push({ type: 'camera', id: c.id, label: c.name, sublabel: place ? place.label : null, lat: c.lat, lng: c.lng, url: twin('camera', c.id) });
+      }
+    });
+    if (num && !results.some((r) => r.type === 'camera')) {
+      results.push({ type: 'message', label: 'Camera ' + num + ' is not in this deployment (' + brain.cameras.length + ' cameras configured)' });
+    }
+    const levelWords = ['free', 'light', 'moderate', 'heavy', 'severe'].filter((l) => q.includes(l));
+    brain.world.roads_().forEach((r) => {
+      const lvl = r.state && !r.state.stale ? r.state.congestionLevel : null;
+      const byName = r.name && r.name.toLowerCase().includes(q);
+      const byLevel = (levelWords.length && lvl && levelWords.includes(lvl)) || (q.includes('congestion') && !levelWords.length && ['heavy', 'severe'].includes(lvl));
+      if (byName || byLevel) results.push({ type: 'road', id: r.id, label: r.displayName, sublabel: lvl ? lvl + ' (' + r.state.provenance + ')' : 'No live data available', lat: r.lat, lng: r.lng, url: twin('road', r.cameraIds[0]) });
+    });
+    const hosp = (brain.world.hospitals && brain.world.hospitals.data) || [];
+    if (q.includes('hospital')) {
+      const lat = Number(req.query.lat);
+      const lng = Number(req.query.lng);
+      const center = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng }
+        : { lat: brain.cameras.reduce((s, c) => s + c.lat, 0) / brain.cameras.length, lng: brain.cameras.reduce((s, c) => s + c.lng, 0) / brain.cameras.length };
+      osm.nearestHospitals(center, hosp, 5).forEach((h) => results.push({ type: 'hospital', id: h.id, label: h.name, sublabel: (h.straightLineM / 1000).toFixed(1) + ' km', lat: h.lat, lng: h.lng, url: twin('hospital', h.id) }));
+    } else {
+      hosp.filter((h) => h.name && h.name.toLowerCase().includes(q)).slice(0, 5)
+        .forEach((h) => results.push({ type: 'hospital', id: h.id, label: h.name, lat: h.lat, lng: h.lng, url: twin('hospital', h.id) }));
+    }
+    const evQuery = q.includes('incident') ? 'incident' : q;
+    (q.includes('incident') ? brain.events.list({}).filter((e) => e.status !== 'resolved' && ['incident', 'hazard'].includes(e.family)) : brain.events.search(evQuery))
+      .slice(0, 8).forEach((e) => results.push({ type: 'event', id: e.eventId, label: e.eventId + ' · ' + e.type, sublabel: e.lifecycle + ' · ' + e.severity, lat: e.latitude, lng: e.longitude, url: twin('event', e.eventId) }));
+    brain.world.listVehicles().filter((v) => v.id.toLowerCase().includes(q) || (q.includes('ambulance') && v.type === 'ambulance'))
+      .forEach((v) => results.push({ type: 'vehicle', id: v.id, label: v.type + ' ' + v.id, sublabel: v.stale ? 'stale GPS' : 'GPS ' + v.ageSec + 's ago', lat: v.lat, lng: v.lng, url: twin('vehicle', v.id) }));
+    brain.corridors.list().filter((c) => c.corridorId.toLowerCase().includes(q) || c.vehicleId.toLowerCase().includes(q) || q.includes('corridor'))
+      .slice(0, 5).forEach((c) => results.push({ type: 'corridor', id: c.corridorId, label: 'Corridor ' + c.vehicleId + ' → ' + (c.destination ? c.destination.name : '…'), sublabel: c.state, url: twin('corridor', c.corridorId) }));
+    if (q.includes('simulat') || q.includes('what if')) results.push({ type: 'action', id: 'simulation', label: 'Open what-if simulation', url: '/traffic-digital-twin.html?mode=SIMULATION' });
+    if (q.includes('predict') || q.includes('forecast')) results.push({ type: 'action', id: 'prediction', label: 'Show predicted traffic', url: '/traffic-digital-twin.html?mode=PREDICTED' });
+    return { query: raw, results: results.slice(0, 30), message: results.length ? undefined : 'No matching entity' };
+  }));
+
+  // ----- knowledge (RAG) -----
+  app.post('/api/city/knowledge/ask', (req, res) => send(res, () => {
+    const q = String((req.body || {}).question || '').trim();
+    if (!q || q.length > 500) throw Object.assign(new Error('question required (max 500 chars)'), { statusCode: 400 });
+    return { question: q, ...brain.knowledge.ask(q) };
+  }));
+  app.get('/api/city/knowledge/sources', (req, res) => send(res, () => ({ sources: brain.knowledge.sources() })));
+  app.post('/api/city/knowledge/reload', requireRole(['admin']), (req, res) => send(res, () => ({ chunks: brain.knowledge.load() })));
+
   // ----- voice -----
   app.post('/api/city/voice', (req, res) => send(res, async () => {
-    const out = await handleVoice(brain, req.body || {});
+    const out = await handleVoice(brain, { ...(req.body || {}), requester: (getSession(req) || {}).username || req.ip });
     return out || { intent: null, executed: false, response: null, fallback: '/api/ai/voice' };
   }));
 

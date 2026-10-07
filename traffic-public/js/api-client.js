@@ -117,9 +117,22 @@
       corridors: function () { return request('/api/city/corridors'); },
       corridor: function (id) { return request('/api/city/corridors/' + encodeURIComponent(id)); },
       createCorridor: function (payload) { return request('/api/city/corridors', { method: 'POST', body: payload }); },
-      corridorAction: function (id, action) {
-        return request('/api/city/corridors/' + encodeURIComponent(id) + '/' + action, { method: 'POST' });
+      corridorAction: function (id, action, body) {
+        return request('/api/city/corridors/' + encodeURIComponent(id) + '/' + action, { method: 'POST', body: body || {} });
       },
+      search: function (q, lat, lng) {
+        return request('/api/city/search?q=' + encodeURIComponent(q) + (lat != null ? '&lat=' + lat + '&lng=' + lng : ''));
+      },
+      ask: function (question) { return request('/api/city/knowledge/ask', { method: 'POST', body: { question: question } }); },
+      lifecycle: function (id, state, note) {
+        return request('/api/city/events/' + encodeURIComponent(id) + '/lifecycle', { method: 'POST', body: { state: state, note: note } });
+      },
+      detections: function (opts) {
+        opts = opts || {};
+        return request('/api/city/detections?limit=' + (opts.limit || 50) + (opts.cameraId ? '&cameraId=' + encodeURIComponent(opts.cameraId) : '') + (opts.source ? '&source=' + opts.source : ''));
+      },
+      metrics: function () { return request('/api/monitoring/metrics'); },
+      simulationHistory: function () { return request('/api/city/simulate/history'); },
       vehiclePosition: function (id, payload) {
         return request('/api/city/vehicles/' + encodeURIComponent(id) + '/position', { method: 'POST', body: payload });
       },

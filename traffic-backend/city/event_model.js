@@ -40,6 +40,21 @@ function newId(prefix) {
   return `${prefix}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
+// Traceable IDs: EVT-YYYY-XXXXXX (correlated events), OBS-YYYY-XXXXXX (atomic observations)
+function traceId(prefix) {
+  return `${prefix}-${new Date().getUTCFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+const LIFECYCLE = ['DETECTED', 'CORRELATED', 'INVESTIGATING', 'MITIGATING', 'RESOLVED'];
+const OPERATOR_LIFECYCLE = ['INVESTIGATING', 'MITIGATING', 'RESOLVED'];
+const MAX_TIMELINE = 50;
+
+function addTimeline(evt, stage, note, by) {
+  evt.timeline = evt.timeline || [];
+  evt.timeline.push({ stage, at: new Date().toISOString(), by: by || 'system', note: note || null });
+  if (evt.timeline.length > MAX_TIMELINE) evt.timeline.splice(1, evt.timeline.length - MAX_TIMELINE);
+}
+
 function sevRank(s) {
   return Math.max(0, SEVERITIES.indexOf(s));
 }
@@ -60,7 +75,7 @@ function createEvent(f) {
   const lng = Number(f.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new Error('event latitude/longitude required');
   return {
-    eventId: f.eventId || newId('evt'),
+    eventId: f.eventId || traceId('OBS'),
     type: String(f.type),
     kind: 'atomic',
     family: FAMILY[f.type] || 'other',
@@ -136,7 +151,7 @@ class EventStore {
     let parent = this._findCorrelationTarget(atomic, now);
     if (!parent) {
       parent = {
-        eventId: newId('cevt'),
+        eventId: traceId('EVT'),
         type: atomic.family === 'other' ? atomic.type : atomic.family,
         kind: 'correlated',
         family: atomic.family,
@@ -150,10 +165,14 @@ class EventStore {
         objects: [],
         evidence: [],
         status: 'active',
+        lifecycle: 'DETECTED',
+        timeline: [],
         relatedEvents: [],
         sources: [],
         provenance: atomic.provenance,
+        description: atomic.description || null,
       };
+      addTimeline(parent, 'Detected', `${atomic.type} from ${atomic.source}`);
       this.correlated.set(parent.eventId, parent);
     }
     parent.relatedEvents.push(atomic.eventId);
@@ -223,6 +242,11 @@ class EventStore {
       : members.some((m) => m.provenance === 'operator') ? 'operator'
         : members[0].provenance;
     parent.status = parent.status === 'resolved' ? 'resolved' : 'active';
+    if (!parent.lifecycle) parent.lifecycle = 'DETECTED';
+    if (parent.lifecycle === 'DETECTED' && distinctSources.length >= 2) {
+      parent.lifecycle = 'CORRELATED';
+      addTimeline(parent, 'Correlated', `sources: ${distinctSources.join(' + ')}; confidence ${parent.confidence}`);
+    }
     this.persist(parent);
   }
 
@@ -231,7 +255,9 @@ class EventStore {
     for (const c of this.correlated.values()) {
       if (c.status !== 'resolved' && now - (Date.parse(c.timestamp) || 0) > RESOLVE_AFTER_MS && !c.sticky) {
         c.status = 'resolved';
+        c.lifecycle = 'RESOLVED';
         c.resolvedAt = new Date(now).toISOString();
+        addTimeline(c, 'Resolved', `no new evidence for ${Math.round(RESOLVE_AFTER_MS / 60000)} min`);
         c.relatedEvents.forEach((id) => { const a = this.atomic.get(id); if (a) a.status = 'resolved'; });
         this.persist(c);
         this._emit(c);
@@ -250,11 +276,52 @@ class EventStore {
     const c = this.correlated.get(eventId);
     if (!c) return null;
     c.status = 'resolved';
+    c.lifecycle = 'RESOLVED';
     c.resolvedAt = new Date().toISOString();
     c.resolvedBy = by || null;
+    addTimeline(c, 'Resolved', 'resolved by operator', by);
     this.persist(c);
     this._emit(c);
     return c;
+  }
+
+  /** Operator lifecycle transition (INVESTIGATING / MITIGATING / RESOLVED). */
+  transition(eventId, state, by, note) {
+    const c = this.correlated.get(eventId);
+    if (!c) return null;
+    const target = String(state || '').toUpperCase();
+    if (!OPERATOR_LIFECYCLE.includes(target)) {
+      throw Object.assign(new Error(`lifecycle must be one of ${OPERATOR_LIFECYCLE.join(', ')}`), { statusCode: 400 });
+    }
+    if (c.status === 'resolved') throw Object.assign(new Error('event already resolved'), { statusCode: 409 });
+    if (target === 'RESOLVED') return this.resolve(eventId, by);
+    c.lifecycle = target;
+    c.sticky = true; // operator-owned events are not auto-resolved
+    addTimeline(c, target === 'INVESTIGATING' ? 'Investigating' : 'Mitigating', note, by);
+    this.persist(c);
+    this._emit(c);
+    return c;
+  }
+
+  /** Decision / Action / Outcome entries from the coordinator or corridor service. */
+  note(eventId, stage, text, by) {
+    const c = this.correlated.get(eventId);
+    if (!c) return null;
+    const tl = c.timeline || [];
+    if (tl.some((t) => t.stage === stage && t.note === text)) return c;
+    addTimeline(c, stage, text, by);
+    this.persist(c);
+    return c;
+  }
+
+  search(q, { includeResolved = true } = {}) {
+    const words = String(q || '').trim().toLowerCase().split(' ').filter(Boolean);
+    return this.list({}).filter((e) => {
+      if (!includeResolved && e.status === 'resolved') return false;
+      const hay = [e.eventId, e.type, e.family, e.lifecycle, e.severity, e.description, ...(e.memberTypes || []), ...(e.sources || []),
+        ...(e.objects || []).map((o) => o.class)].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
   }
 
   get(id) { return this.correlated.get(id) || this.atomic.get(id) || null; }
@@ -284,6 +351,8 @@ class EventStore {
 }
 
 module.exports = {
+  LIFECYCLE,
+  traceId,
   createEvent,
   EventStore,
   combinedConfidence,

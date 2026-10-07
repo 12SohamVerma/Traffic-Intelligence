@@ -28,10 +28,13 @@ const DEFAULT_LANE_ZONES = [
   { id: 'L2', direction: 'S', rect: [0.5, 0.2, 1.0, 0.8] },
 ];
 
+// FREE / LIGHT / MODERATE / HEAVY / SEVERE; null score → 'unknown' (rendered "No live data available")
+const LEVELS = ['free', 'light', 'moderate', 'heavy', 'severe'];
 function levelLabel(score) {
-  if (score == null) return null;
-  if (score < 0.3) return 'free';
-  if (score < 0.55) return 'moderate';
+  if (score == null || !Number.isFinite(Number(score))) return 'unknown';
+  if (score < 0.2) return 'free';
+  if (score < 0.4) return 'light';
+  if (score < 0.6) return 'moderate';
   if (score < 0.8) return 'heavy';
   return 'severe';
 }
@@ -192,6 +195,7 @@ class CongestionPipeline {
 module.exports = {
   CongestionPipeline,
   levelLabel,
+  LEVELS,
   roadCapacity,
   laneOccupancy,
   PCU,

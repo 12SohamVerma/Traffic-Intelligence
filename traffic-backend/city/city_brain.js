@@ -13,11 +13,17 @@ const { RoutingEngine } = require('./routing_engine');
 const { EmergencyCorridorService } = require('./emergency_corridor');
 const { SimulationEngine } = require('./simulation');
 const { Observer } = require('./observer');
+const { Perception } = require('./perception');
+const { KnowledgeBase } = require('./knowledge');
+const path = require('path');
+const { ANIMAL_CLASSES } = require('./congestion_pipeline');
 const osm = require('./osm_provider');
+const geocode = require('./geocode');
 const { haversine, pointToPolyline } = require('./geo');
 
 const SUGGESTION = {
   free: 'Flow normal',
+  light: 'Light traffic — no action',
   moderate: 'Moderate — monitor',
   heavy: 'Heavy — consider alternate route',
   severe: 'Severe — divert traffic',
@@ -33,6 +39,12 @@ class CityBrain {
     this.lastFrame = new Map(); // cameraId -> { framePath, rtspUrl, frameRef, timestamp, provenance }
 
     this.pipeline = new CongestionPipeline();
+    this.perception = new Perception({ db });
+    const root = path.join(__dirname, '..', '..');
+    this.knowledge = new KnowledgeBase([
+      { dir: process.env.KNOWLEDGE_DIR || path.join(root, 'knowledge'), kind: 'knowledge' },
+      { dir: path.join(root, 'docs'), kind: 'docs' },
+    ]);
     this.events = new EventStore({ persist: (e) => this._persistEvent(e) });
     this.world = new WorldModel({ cameras, pipeline: this.pipeline, events: this.events });
     this.predictions = new PredictionService({ seriesFor: (id) => this._seriesFor(id) });
@@ -81,6 +93,10 @@ class CityBrain {
       const roads = await osm.loadRoads(this.cameras);
       this.world.setRoads(roads.data);
     } catch (err) { console.warn('[city] roads:', err.message); }
+    for (const cam of this.cameras) {
+      if (this.world.places[cam.id]) continue;
+      this.world.setPlace(cam.id, await geocode.reverse(cam.lat, cam.lng));
+    }
     try {
       const h = await osm.loadHospitals(center, Number(process.env.HOSPITAL_SEARCH_RADIUS_M) || 6000);
       this.world.setHospitals(h);
@@ -133,6 +149,11 @@ class CityBrain {
       this.lastFrame.set(obs.cameraId, { framePath: obs.framePath, rtspUrl: obs.rtspUrl, frameRef: obs.frameRef, timestamp: obs.timestamp, provenance: obs.provenance });
     }
     this.world.noteFeed(obs.cameraId, { provenance: obs.provenance, lastFrameAt: obs.timestamp, lastError: null });
+    const loc = { lat: cam.lat, lng: cam.lng, cameraId: cam.id, name: cam.name };
+    this.perception.record({ source: 'cctv', model: obs.model || 'CCTVLAST.pt', timestamp: seg.timestamp, location: loc, provenance: obs.provenance, frameRef: obs.frameRef, detections: obs.detections });
+    if (obs.animalDetections) {
+      this.perception.record({ source: 'lane_ai', model: 'LaneMangement.pt', timestamp: seg.timestamp, location: loc, provenance: obs.provenance, frameRef: obs.frameRef, detections: obs.animalDetections, minConfidence: 0.5, onlyClasses: ANIMAL_CLASSES });
+    }
     if (this.db) {
       this.db.dbRun(
         'INSERT INTO city_observations (camera_id, timestamp, vehicle_count, pcu, density, score, provenance) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -240,7 +261,12 @@ class CityBrain {
     const camId = String(entityId).replace(/^seg-|^road-|^int-/, '');
     const hist = this.pipeline.series(camId);
     if (!hist.length) return null;
-    return { series: hist.map((h) => ({ t: h.t, value: h.score })), provenance: hist[hist.length - 1].provenance };
+    const cam = this.cameras.find((c) => c.id === camId);
+    return {
+      series: hist.map((h) => ({ t: h.t, value: h.score })),
+      provenance: hist[hist.length - 1].provenance,
+      location: cam ? { lat: cam.lat, lng: cam.lng, name: this.world.road(camId).displayName, roadId: `road-${camId}` } : null,
+    };
   }
 
   async _refreshForecasts() {
@@ -316,9 +342,49 @@ class CityBrain {
       },
       dataState,
       maxOccupancy: allLanes.reduce((m, l) => Math.max(m, l.occupancy || 0), 0),
-      events: this.events.list({}).filter((e) => e.status !== 'resolved').slice(0, 20),
-      corridors: this.corridors.list().filter((c) => !['COMPLETED', 'CANCELLED', 'FAILED'].includes(c.state)).map((c) => this._corridorSummary(c)),
+      events: this.enrichEvents(this.events.list({}).filter((e) => e.status !== 'resolved')).slice(0, 20),
+      corridors: this.corridors.list().filter((c) => !['COMPLETED', 'CANCELLED', 'FAILED', 'REJECTED'].includes(c.state)).map((c) => this._corridorSummary(c)),
     };
+  }
+
+  /**
+   * Smart alert priority (policy weights, not ML):
+   *   0.35·severity + 0.25·confidence + 0.20·emergency relevance + 0.10·affected roads + 0.10·propagation risk
+   *   ≥0.75 CRITICAL, ≥0.5 HIGH, ≥0.3 MEDIUM, else LOW; emergency-family events are at least HIGH.
+   */
+  prioritize(e) {
+    const sevScore = { info: 0, low: 0.25, medium: 0.5, high: 0.75, critical: 1 }[e.severity] ?? 0.25;
+    const p = { lat: e.latitude, lng: e.longitude };
+    const affected = (this.world.affectedRoads(e.eventId) || []).map((r) => r.id);
+    const corridorNear = this.corridors.list().some((c) => ['APPROVED', 'ACTIVE', 'PENDING_APPROVAL'].includes(c.state) &&
+      c.route && c.route.geometry && pointToPolyline(p, c.route.geometry.coordinates.map((x) => ({ lat: x[1], lng: x[0] }))).distance <= 500);
+    const emergency = e.family === 'emergency' || corridorNear ? 1 : 0;
+    const congestedNear = this.cameras.filter((c) => {
+      const s = this.pipeline.get(c.id);
+      return s && !s.stale && s.score >= 0.6 && haversine(p, c) <= 800;
+    }).length;
+    const propagation = Math.min(1, ((e.crossLinks || []).length + congestedNear) / 3);
+    const roadsScore = Math.min(1, affected.length / 3);
+    const score = 0.35 * sevScore + 0.25 * (e.confidence || 0) + 0.2 * emergency + 0.1 * roadsScore + 0.1 * propagation;
+    let label = score >= 0.75 ? 'CRITICAL' : score >= 0.5 ? 'HIGH' : score >= 0.3 ? 'MEDIUM' : 'LOW';
+    if (e.family === 'emergency' && (label === 'LOW' || label === 'MEDIUM')) label = 'HIGH';
+    return {
+      label,
+      score: Math.round(score * 100) / 100,
+      factors: [
+        { factor: 'severity', value: e.severity, weight: 0.35 },
+        { factor: 'confidence', value: e.confidence, weight: 0.25 },
+        { factor: 'emergency relevance', value: e.family === 'emergency' ? 'emergency event' : corridorNear ? 'active corridor within 500 m' : 'none', weight: 0.2 },
+        { factor: 'affected roads', value: affected.length, weight: 0.1 },
+        { factor: 'propagation risk', value: `${(e.crossLinks || []).length} linked event(s), ${congestedNear} congested road(s) within 800 m`, weight: 0.1 },
+      ],
+      affectedRoads: affected,
+    };
+  }
+
+  enrichEvents(list) {
+    return list.map((e) => ({ ...e, priority: this.prioritize(e) }))
+      .sort((a, b) => b.priority.score - a.priority.score);
   }
 
   feedHealth() {
@@ -364,9 +430,14 @@ class CityBrain {
     return {
       corridorId: c.corridorId, vehicleId: c.vehicleId, state: c.state, mode: c.mode, signalsChanged: c.signalsChanged,
       destination: c.destination || null, route: c.route ? { distanceKm: c.route.distanceKm, freeFlowMin: c.route.freeFlowMin, geometry: c.route.geometry } : null,
-      intersections: (c.intersections || []).map((i) => ({ intersectionId: i.intersectionId, name: i.name, lat: i.lat, lng: i.lng, etaSec: i.etaSec, plan: i.plan })),
+      intersections: (c.intersections || []).map((i) => ({
+        intersectionId: i.intersectionId, name: i.name, lat: i.lat, lng: i.lng, etaSec: i.etaSec, plan: i.plan,
+        condition: i.condition, expectedQueuePcuPerLane: i.expectedQueuePcuPerLane, readiness: i.readiness, risk: i.risk, recommendedStrategy: i.recommendedStrategy,
+      })),
+      summary: c.summary || null,
+      escalated: c.escalated || null,
       simulation: c.simulation ? { baselineEtaSec: c.simulation.baselineEtaSec, corridorEtaSec: c.simulation.corridorEtaSec, timeSavedSec: c.simulation.timeSavedSec } : null,
-      safety: c.safety ? { approvable: c.safety.approvable } : null,
+      safety: c.safety ? { approvable: c.safety.approvable, checks: c.safety.checks } : null,
       progress: c.progress || null, updatedAt: c.updatedAt, createdAt: c.createdAt,
     };
   }

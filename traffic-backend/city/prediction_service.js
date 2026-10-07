@@ -12,6 +12,18 @@
 const { levelLabel } = require('./congestion_pipeline');
 
 const HORIZONS = [5, 15, 30, 60];
+const HEAVY_THRESHOLD = 0.6;
+const LEVEL_BOUNDS = { free: [-Infinity, 0.2], light: [0.2, 0.4], moderate: [0.4, 0.6], heavy: [0.6, 0.8], severe: [0.8, Infinity] };
+
+// Standard normal CDF (Abramowitz & Stegun 7.1.26 erf approximation, |error| < 1.5e-7).
+function normCdf(z) {
+  if (z === Infinity) return 1;
+  if (z === -Infinity) return 0;
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return z >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+}
 const BUCKET_MS = 60 * 1000;
 const MIN_BUCKETS = 6;
 
@@ -83,15 +95,27 @@ const holtLinear = {
       }
       const raw = level + trend * h;
       const value = Math.max(0, Math.min(1, raw));
-      const band = 1.96 * rmse * Math.sqrt(h);
-      const confidence = Math.max(0.1, Math.min(0.9, 1 - rmse * 2 - h / 120));
+      // Gaussian error model from in-sample one-step residuals, growing with √h.
+      const sigma = Math.max(0.01, rmse * Math.sqrt(h));
+      const band = 1.96 * sigma;
+      const lvl = levelLabel(value);
+      const [lo, hi] = LEVEL_BOUNDS[lvl];
+      const confidence = normCdf((hi - value) / sigma) - normCdf((lo - value) / sigma);
+      const probability = 1 - normCdf((HEAVY_THRESHOLD - value) / sigma);
       return {
         horizonMin: h,
         available: true,
         value: Math.round(value * 100) / 100,
         lower: Math.round(Math.max(0, value - band) * 100) / 100,
         upper: Math.round(Math.min(1, value + band) * 100) / 100,
+        sigma: Math.round(sigma * 1000) / 1000,
         confidence: Math.round(confidence * 100) / 100,
+        probability: Math.round(probability * 100) / 100,
+        factors: [
+          { factor: 'observed history', value: `${b.length} min of 1-min buckets` },
+          { factor: 'trend', value: `${trend >= 0 ? '+' : ''}${(trend * 100).toFixed(2)} score-points/min` },
+          { factor: 'in-sample error (rmse)', value: Math.round(rmse * 1000) / 1000 },
+        ],
       };
     });
   },
@@ -144,7 +168,17 @@ class PredictionService {
           to: new Date(last.t).toISOString(),
           lastValue: Math.round(last.value * 100) / 100,
         },
-        horizons: results.map((r) => (r.available ? { ...r, level: levelLabel(r.value) } : r)),
+        location: src.location || null,
+        horizons: results.map((r) => (r.available ? {
+          ...r,
+          level: levelLabel(r.value),
+          predictedLevel: levelLabel(r.value).toUpperCase(),
+          horizon: `+${r.horizonMin}m`,
+          location: src.location || null,
+          timestamp: new Date(last.t + r.horizonMin * 60000).toISOString(),
+          confidenceMethod: 'P(actual level in predicted band) under Gaussian residual error',
+          probabilityMethod: 'P(score ≥ 0.6, heavy or worse) under Gaussian residual error',
+        } : r)),
       };
     }
     return { entityId, available: false, reason: 'no prediction model produced a result', generatedAt, horizons: [] };

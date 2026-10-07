@@ -32,6 +32,10 @@
           '<span class="tms-mono font-location" style="cursor:help;">' + cam.lat.toFixed(4) + ', ' + cam.lng.toFixed(4) + '</span>' +
           '<span class="tms-mono font-time">Last frame: —</span>' +
         '</div>' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.3rem; font-size:0.7rem; color:var(--text-secondary);">' +
+          '<span class="tms-mono" data-city-count-camera="' + cam.id + '">—</span>' +
+          '<a href="/traffic-digital-twin.html?focus=camera:' + encodeURIComponent(cam.id) + '" style="color:var(--accent-cyan);">Locate on twin →</a>' +
+        '</div>' +
       '</div>';
     }).join('');
     if (global.TMSDataStateBadge) global.TMSDataStateBadge.refresh();
@@ -52,12 +56,38 @@
     loadCCTVFeed(API_BASE);
   }
 
+  // Camera search: filters the wall by camera name, id, place label or road text on the card.
+  if (global.document) {
+    global.document.addEventListener('input', function (e) {
+      if (!e.target || e.target.id !== 'cctvSearch') return;
+      var q = String(e.target.value || '').trim().toLowerCase();
+      global.document.querySelectorAll('.cctv-card[data-camera-id]').forEach(function (card) {
+        var hay = (card.getAttribute('data-camera-id') + ' ' + card.textContent + ' ' + ((card.querySelector('.font-location') || {}).title || '')).toLowerCase();
+        card.style.display = !q || hay.indexOf(q) >= 0 ? '' : 'none';
+      });
+    });
+  }
+
+  // Each card shows its own camera's last observed (annotated) frame; the legacy per-feed-type
+  // mapping below remains the fallback when a camera has no observation yet.
+  function loadCameraFrames(base) {
+    document.querySelectorAll('.cctv-card[data-camera-id]').forEach(function (card) {
+      var id = card.getAttribute('data-camera-id');
+      var img = card.querySelector('img');
+      if (!img || img.dataset.legacy === '1') return;
+      img.onerror = function () { img.dataset.legacy = '1'; };
+      img.src = base + '/api/city/cameras/' + encodeURIComponent(id) + '/frame.jpg?t=' + Date.now();
+    });
+  }
+
   function loadCCTVFeed(API_BASE) {
     var base = API_BASE || (global.location && global.location.origin) || '';
+    loadCameraFrames(base);
     ['cctv', 'lane', 'satellite'].forEach(function (feedType) {
       var src = base + '/detect-image?type=' + feedType + '&t=' + Date.now();
       (FEED_SLOT_MAP[feedType] || []).forEach(function (id) {
         var img = document.getElementById(id);
+        if (img && img.dataset.legacy !== '1') return; // camera has its own frames
         if (img) {
           img.onload = function () {
             var card = img.closest('.cctv-card');

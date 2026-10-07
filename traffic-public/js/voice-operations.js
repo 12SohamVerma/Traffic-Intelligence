@@ -25,7 +25,7 @@
   ];
 
   // City Brain intents (server-side, evidence-backed; never execute unsafe actions)
-  var CITY_PATTERN = /\b(what'?s?\s*(is\s*)?(happening|going on)|around me|why\b.*\b(traffic|jam|bad|slow|red)|another route|alternate route|alternative route|reroute|find .*route|around congestion|avoid (traffic|congestion)|hospital|incidents?|accidents?|hazards?|simulat\w*|what if|turn .*signal|signal .*green|close (this|the) road|activate .*corridor)\b/i;
+  var CITY_PATTERN = /\b(what'?s?\s*(is\s*)?(happening|going on)|around me|why\b.*\b(traffic|jam|bad|slow|red|route|path)|another route|alternate route|alternative route|reroute|find .*route|around (this )?congestion|avoid (traffic|congestion)|hospital|incidents?|accidents?|hazards?|simulat\w*|what if|turn .*signal|signal .*green|close (this|the) road|activate .*corridor|(show|open|view) .*(camera|cam)\s*[0-9]+|(show|open|view) .*corridors?|procedure|policy|sop|protocol|playbook)\b/i;
 
   var EXAMPLES = [
     'Where am I?',
@@ -550,6 +550,7 @@
     }
 
     var intentId = matchIntent(text);
+    if (intentId && /^explain_/.test(intentId) && CITY_PATTERN.test(text)) intentId = null;
     var refreshOpts = { probeHealth: intentId === 'camera_status' };
 
     return TMSSpatial.refresh(refreshOpts).then(function () {

@@ -17,7 +17,7 @@
   function refresh() {
     var global_ = document.querySelectorAll('[data-city-datastate]');
     var cams = document.querySelectorAll('[data-city-datastate-camera]');
-    if (!global_.length && !cams.length) return;
+    if (!global_.length && !cams.length && !document.querySelector('[data-city-count-camera]')) return;
     fetch('/api/city/state', { credentials: 'include' }).then(function (r) { return r.json(); }).then(function (s) {
       var ds = s.dataState || {};
       var kind = !ds.observedSegments ? 'none' : ds.live ? 'live' : 'replay';
@@ -27,6 +27,14 @@
       global_.forEach(function (el) { set(el, kind, title); });
       var byId = {};
       (s.cameras || []).forEach(function (c) { byId[c.id] = c.feed; });
+      var roadBy = {};
+      (s.roads || []).forEach(function (r) { roadBy[r.cameraIds[0]] = r; });
+      document.querySelectorAll('[data-city-count-camera]').forEach(function (el) {
+        var r = roadBy[el.getAttribute('data-city-count-camera')];
+        el.textContent = r && r.state && !r.state.stale
+          ? r.state.vehicleCount + ' vehicles · ' + r.state.congestionLevel + ' · ' + Math.round(r.state.confidence * 100) + '% conf'
+          : 'No live data available';
+      });
       cams.forEach(function (el) {
         var f = byId[el.getAttribute('data-city-datastate-camera')];
         var k = !f || f.status === 'no-data' ? 'none' : f.provenance === 'live' ? 'live' : 'replay';

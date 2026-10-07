@@ -5,7 +5,25 @@
 const { dbRun, dbQuery } = require('../database');
 
 const MAX_ENTRIES = 25;
+const DEDUPE_MS = 60 * 1000;
+const RETENTION_DAYS = Number(process.env.AGENT_MEMORY_RETENTION_DAYS) || 7;
 const store = Object.create(null);
+const lastWritten = new Map();
+
+// The coordinator runs every few seconds; identical entries within DEDUPE_MS are not re-recorded.
+function isFresh(agentId, type, content) {
+  const key = `${agentId}|${type}|${content}`;
+  const now = Date.now();
+  if (now - (lastWritten.get(key) || 0) < DEDUPE_MS) return false;
+  lastWritten.set(key, now);
+  if (lastWritten.size > 5000) lastWritten.clear();
+  return true;
+}
+
+setInterval(() => {
+  const cutoff = new Date(Date.now() - RETENTION_DAYS * 86400000).toISOString();
+  dbRun('DELETE FROM agent_memory WHERE timestamp < ?', [cutoff]).catch(() => {});
+}, 6 * 3600 * 1000).unref();
 
 function ensure(agentId) {
   if (!store[agentId]) {
@@ -20,8 +38,10 @@ function pushLimited(list, entry, max) {
 }
 
 // Load agent memory from SQLite on startup
-dbQuery('SELECT * FROM agent_memory ORDER BY id ASC')
+// Only the newest rows matter (MAX_ENTRIES per list); do not load the whole table.
+dbQuery('SELECT * FROM agent_memory ORDER BY id DESC LIMIT 2000')
   .then((rows) => {
+    rows.reverse();
     rows.forEach((r) => {
       const agentId = r.agent_id;
       const mem = ensure(agentId);
@@ -45,7 +65,7 @@ dbQuery('SELECT * FROM agent_memory ORDER BY id ASC')
   });
 
 function recordObservation(agentId, text, meta) {
-  if (!text) return;
+  if (!text || !isFresh(agentId, 'observations', String(text))) return;
   const isoTime = new Date().toISOString();
   pushLimited(ensure(agentId).observations, { text: String(text), meta: meta || null, recordedAt: isoTime });
   
@@ -57,7 +77,7 @@ function recordObservation(agentId, text, meta) {
 }
 
 function recordRecommendation(agentId, recommendation, meta) {
-  if (!recommendation) return;
+  if (!recommendation || !isFresh(agentId, 'recommendations', String(recommendation))) return;
   const isoTime = new Date().toISOString();
   pushLimited(ensure(agentId).recommendations, {
     recommendation: String(recommendation),
@@ -73,7 +93,7 @@ function recordRecommendation(agentId, recommendation, meta) {
 }
 
 function recordOutcome(agentId, outcome, meta) {
-  if (!outcome) return;
+  if (!outcome || !isFresh(agentId, 'outcomes', String(outcome))) return;
   const isoTime = new Date().toISOString();
   pushLimited(ensure(agentId).outcomes, { outcome: String(outcome), meta: meta || null, recordedAt: isoTime });
   

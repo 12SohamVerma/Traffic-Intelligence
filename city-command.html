@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>City Command — Traffic Intelligence</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/city-brain.css">
+  <link rel="stylesheet" href="/public/css/city-command.css">
+</head>
+<body class="cc-body">
+  <div id="tmsNavRoot"></div>
+
+  <main class="cc-stage" aria-label="City command">
+    <div id="ccMap" class="cc-map" role="application" aria-label="City map"></div>
+
+    <!-- top HUD strip -->
+    <header class="cc-top cb-hud" aria-label="City status">
+      <div class="cc-top__brand">
+        <span class="cc-top__title">Traffic Intelligence</span>
+        <span class="cc-top__sub">City Operating System</span>
+      </div>
+      <div class="cc-top__stat"><span class="cc-top__label">Data</span><span id="ccData">…</span></div>
+      <div class="cc-top__stat"><span class="cc-top__label">AI brain</span><span id="ccBrain" class="cc-mono">…</span></div>
+      <div class="cc-top__stat"><span class="cc-top__label">System</span><span id="ccHealth" class="cc-mono">…</span></div>
+      <div class="cc-top__stat"><span class="cc-top__label">UTC</span><span id="ccClock" class="cc-mono">--:--:--</span></div>
+      <div class="cc-search">
+        <label for="ccSearch" class="cc-sr">Search the city</label>
+        <input id="ccSearch" type="search" autocomplete="off" placeholder="Search cameras, roads, hospitals, EVT-…, ambulance  (Ctrl+K)">
+        <div id="ccSearchResults" class="cc-search__results cb-hud" role="listbox" hidden></div>
+      </div>
+    </header>
+
+    <!-- left: city health -->
+    <section id="ccLeft" class="cc-panel cc-panel--left cb-hud" aria-label="City health">
+      <button type="button" class="cc-collapse" data-collapse="ccLeft" aria-expanded="true" aria-label="Collapse city health">‹</button>
+      <div class="cb-hud__title">City health</div>
+      <div class="cc-section"><div class="cc-label">Traffic (monitored roads)</div><div id="ccTraffic" class="cc-levels"></div></div>
+      <div class="cc-section"><div class="cc-label">Congestion</div><div id="ccCongestion" class="cc-big">—</div></div>
+      <div class="cc-section"><div class="cc-label">Incidents &amp; hazards</div><div id="ccIncidents"></div></div>
+      <div class="cc-section"><div class="cc-label">Emergencies</div><div id="ccEmergencies"></div></div>
+      <div class="cc-section"><div class="cc-label">Infrastructure</div><div id="ccInfra" class="cc-infra"></div></div>
+    </section>
+
+    <!-- right: AI brain -->
+    <section id="ccRight" class="cc-panel cc-panel--right cb-hud" aria-label="AI brain">
+      <button type="button" class="cc-collapse" data-collapse="ccRight" aria-expanded="true" aria-label="Collapse AI brain">›</button>
+      <div class="cb-hud__title">AI brain <span id="ccBrainProv"></span></div>
+      <div class="cc-brain">
+        <div class="cc-step"><div class="cc-step__k">1 · What is happening</div><div id="ccSituation" class="cc-step__v">No live data available</div></div>
+        <div class="cc-step"><div class="cc-step__k">2 · What happens next</div><div id="ccPrediction" class="cc-step__v">—</div></div>
+        <div class="cc-step"><div class="cc-step__k">3 · What we should do</div><div id="ccDecision" class="cc-step__v">—</div></div>
+        <div class="cc-step"><div class="cc-step__k">4 · Why</div><div id="ccWhy" class="cc-step__v">—</div></div>
+        <div class="cc-step"><div class="cc-step__k">5 · If we do it</div><div id="ccSimulate" class="cc-step__v">—</div></div>
+        <div class="cc-step"><div class="cc-step__k">Operator action</div><div id="ccActions" class="cb-row"></div></div>
+      </div>
+    </section>
+
+    <!-- bottom: tabs -->
+    <section id="ccBottom" class="cc-bottom cb-hud" aria-label="Operations">
+      <div class="cc-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="events" aria-selected="true">Events</button>
+        <button type="button" role="tab" data-tab="prediction" aria-selected="false">Prediction</button>
+        <button type="button" role="tab" data-tab="emergency" aria-selected="false">Emergency</button>
+        <button type="button" role="tab" data-tab="routing" aria-selected="false">Routing</button>
+        <button type="button" role="tab" data-tab="simulation" aria-selected="false">Simulation</button>
+        <button type="button" class="cc-tabs__toggle" data-collapse="ccBottom" aria-expanded="true" aria-label="Collapse operations panel">⌄</button>
+      </div>
+      <div class="cc-tabpanel" data-panel="events">
+        <div class="cb-row"><input id="ccEventSearch" class="cc-input" type="search" placeholder="Filter events: EVT id, type, lifecycle, source…"><span id="ccEventCount" class="cb-note"></span></div>
+        <div id="ccEvents" class="cc-list"></div>
+      </div>
+      <div class="cc-tabpanel" data-panel="prediction" hidden><div id="ccPredictions" class="cc-grid"></div></div>
+      <div class="cc-tabpanel" data-panel="emergency" hidden><div id="ccCorridors" class="cc-list"></div></div>
+      <div class="cc-tabpanel" data-panel="routing" hidden>
+        <div class="cb-row">
+          <span class="cb-note">Click the map to set start, then destination.</span>
+          <select id="ccStrategy" class="cc-input" aria-label="Routing strategy">
+            <option value="fastest">Fastest</option><option value="shortest">Shortest</option><option value="low-congestion">Low congestion</option>
+            <option value="safest">Safest</option><option value="emergency">Emergency</option><option value="alternate">Alternate</option>
+          </select>
+          <button type="button" class="cb-btn" id="ccRouteReset">Reset</button>
+        </div>
+        <div id="ccRouteOut" class="cc-list"></div>
+      </div>
+      <div class="cc-tabpanel" data-panel="simulation" hidden>
+        <div class="cb-row">
+          <select id="ccSimType" class="cc-input" aria-label="Scenario">
+            <option value="close_road">Close road</option><option value="incident">Incident (1 lane blocked)</option>
+            <option value="surge">Traffic +25%</option><option value="signal_strategy">Green ratio 0.55</option>
+          </select>
+          <select id="ccSimRoad" class="cc-input" aria-label="Road"></select>
+          <button type="button" class="cb-btn cb-btn--primary" id="ccSimRun">Run</button>
+          <span class="cb-badge cb-badge--simulation">SIMULATION</span>
+        </div>
+        <div id="ccSimOut"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/data-policy.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/why-panel.js"></script>
+  <script src="/public/js/city-command.js"></script>
+  <script>
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'city-command' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+    TMSCityCommand.init();
+  </script>
+</body>
+</html>

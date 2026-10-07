@@ -22,13 +22,9 @@ jobs:
           cache-dependency-path: traffic-backend/package-lock.json
       - name: Install dependencies
         run: npm ci
-      - name: Syntax check — core modules
+      - name: Syntax check — all backend modules
         run: |
-          node --check server.js
-          node --check multi_agent_coordinator.js
-          node --check traffic_llm.js
-          node --check monitoring.js
-          node --check agents/llm_agent.js
+          for f in *.js agents/*.js city/*.js tests/*.js city/tests/*.js; do node --check "$f" || exit 1; done
       - name: City brain unit tests (no network)
         run: node city/tests/city_brain.test.js
       - name: Coordinator smoke test
@@ -60,15 +56,53 @@ jobs:
           test -f ai-command-center.html
           test -f traffic-digital-twin.html
           test -f logs-dashboard.html
+          test -f city-command.html
           test -f traffic-public/js/nav.js
           test -f traffic-public/js/city-map.js
+          test -f traffic-public/js/city-command.js
+          test -f traffic-public/js/why-panel.js
+      - name: Frontend JavaScript syntax
+        run: for f in traffic-public/js/*.js; do node --check "$f" || exit 1; done
+      - name: No NEXUS branding left
+        run: |
+          if grep -rniE 'nexus' --include=*.html --include=*.js *.html traffic-public/js; then exit 1; fi
       - name: Nav items include City Map
         run: node -e "const fs=require('fs'); const n=fs.readFileSync('traffic-public/js/nav.js','utf8'); if(!n.includes('traffic-management.html')||!n.includes('City Map')) process.exit(1);"
+
+  security-validate:
+    name: Security Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No committed secrets, keys or databases
+        run: |
+          if git ls-files | grep -E '(^|/)[.]env$|[.]db$|[.]pem$|[.]key$'; then exit 1; fi
+          if git grep -nE 'sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|BEGIN (RSA|OPENSSH) PRIVATE KEY' -- ':!*.md'; then exit 1; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: npm audit (high severity, advisory)
+        working-directory: traffic-backend
+        run: npm ci --omit=dev && npm audit --audit-level=high || echo "::warning::npm audit reported issues"
+
+  docker-validate:
+    name: Docker Build & Compose Config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose config refuses to start without JWT_SECRET
+        run: |
+          if docker compose config -q 2>/dev/null; then echo "compose accepted a missing JWT_SECRET"; exit 1; fi
+          JWT_SECRET=ci-only-placeholder-secret-0123456789abcdef docker compose config -q
+      - name: Build Node image
+        run: docker build -f Dockerfile -t traffic-node:ci .
+      - name: Build AI image
+        run: docker build -f Dockerfile.ai -t traffic-ai:ci .
 
   deploy-readiness:
     name: Deployment Workflow Check
     runs-on: ubuntu-latest
-    needs: [node-validate, python-validate, frontend-validate]
+    needs: [node-validate, python-validate, frontend-validate, security-validate, docker-validate]
     steps:
       - uses: actions/checkout@v4
       - name: Deployment manifest present

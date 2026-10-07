@@ -102,12 +102,22 @@ Unused `traffic-backend/Dockerfile*` drafts; `traffic-public/backups/`; duplicat
 ## 13. Target architecture
 As specified in the AURA brief (perception → fusion → world model → state → prediction/reasoning/optimization → multi-agent → coordinator → safety → simulation → action → feedback). Phase 11 implements every layer of that chain at least minimally and honestly; the gaps above are breadth (more agents, RAG, UI surfaces), not missing layers.
 
-## 14. Roadmap (remaining stages)
-1. Commit Phases 10–11 after review; tag checkpoints.
-2. API namespace aliases (`/api/traffic`, `/api/emergency`, `/api/simulation`, …) over existing handlers; move test suites into repo and CI.
-3. Incident lifecycle + EVT ids + timeline/search UI; corridor PENDING_APPROVAL/REJECT/MODIFY.
-4. Main city command screen + AI Brain panel + AI Ops room bound to coordinator events.
-5. CCTV SOC upgrades; satellite hotspot view.
-6. RAG over a policy/SOP corpus (requires documents to be supplied).
-7. Observability metrics; event-driven UI to replace polling.
-8. Live sensor onboarding (RTSP_CAMx), lane-zone calibration, signal-controller adapter.
+## 14. Roadmap
+
+### Completed after this audit (Stage 2026-10-07)
+1. Phases 10–11 committed and tagged (`checkpoint-phase-11-complete`).
+2. Domain API namespaces as aliases (`api_aliases.js`); integration suite in repo (`tests/integration.test.js`); CI adds frontend syntax, security scan, Docker builds.
+3. Incident lifecycle, EVT/OBS ids, timeline, search, smart priority; corridor PENDING_APPROVAL / reject / modify / re-simulate / escalate with per-intersection readiness and risk.
+4. City Command landing screen (AI brain panel, city health, events/prediction/emergency/routing/simulation tabs, Ctrl+K search); AI Ops agent graph animates only real proposals.
+5. CCTV SOC: per-camera frames and counts, measured inference latency and detection volume, camera search, locate-on-twin.
+6. RAG (BM25 + citations) over `knowledge/` platform procedures and `docs/`.
+7. Measured metrics endpoint; nav health dot from real health; Socket.IO-driven City Command.
+8. Perception normalization (`detections` table), traffic levels FREE…SEVERE/UNKNOWN, forecast probability/confidence from residual error, simulation persistence, agent-memory write dedupe and retention.
+
+### Still open
+- Live sensor onboarding (RTSP_CAMx), lane-zone calibration, tracking-based speed.
+- Signal-controller adapter (interface exists: `registerController`).
+- City-approved SOP corpus for RAG; trained forecaster via `registerModel`; SUMO adapter.
+- Satellite hotspot map (needs geo-referenced imagery).
+- Weather/Public-mobility agents (need data sources).
+- Migrate remaining pages from polling to Socket.IO.

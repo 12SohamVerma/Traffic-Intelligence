@@ -76,7 +76,12 @@ class Observer {
       const rtsp = this.rtspUrls[cam.id];
       const framePath = rtsp ? null : this._nextReplayFrame(camIndex);
       if (!rtsp && !framePath) throw new Error(`no frame source for ${cam.id} (replay dir empty or missing)`);
+      const t0 = Date.now();
       const cctv = await this._detect('cctv', framePath, rtsp);
+      const ms = Date.now() - t0;
+      this.stats.lastInferenceMs = ms;
+      this._inf = (this._inf || []).concat([ms]).slice(-50);
+      this.stats.meanInferenceMs = Math.round(this._inf.reduce((a, b) => a + b, 0) / this._inf.length);
       let animals = null;
       if (this.animalScan) {
         try {

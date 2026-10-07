@@ -4,8 +4,16 @@
  * executed by voice — the operator is pointed to the approval flow instead.
  */
 const { explainEvidence } = require('../traffic_llm');
+const geocode = require('./geocode');
+
+const lastPlans = new Map(); // requester -> last route plan (for 'why did the AI choose this route')
+function rememberPlan(who, plan) { lastPlans.set(who || 'anon', plan); if (lastPlans.size > 200) lastPlans.delete(lastPlans.keys().next().value); }
 
 const INTENTS = [
+  { id: 'policy', re: /\b(procedure|policy|sop|protocol|playbook|guideline|what does the platform do|how (do|does|should) .*(corridor|incident|closure|hazard|forecast|simulation))\b/i },
+  { id: 'show_camera', re: /\b(show|open|view)\b.*\b(camera|cam)\s*([0-9]+)/i },
+  { id: 'show_corridor', re: /\b(show|open|view)\b.*\b(ambulance|green)?\s*corridors?\b/i },
+  { id: 'why_route', re: /\bwhy\b.*\b(route|path)\b/i },
   { id: 'simulate_close', re: /\bsimulat\w*\b.*\bclos\w*\b|\bwhat if\b.*\bclos\w*\b/i },
   { id: 'unsafe_control', re: /\b(turn|switch|set|make|change|force)\b.*\b(signal|light|green|red)\b|\b(activate|approve|start)\b.*\bcorridor\b|\b(close|block|open)\b.*\b(road|lane|street)\b/i },
   { id: 'hospital_route', re: /\bhospital\b/i },
@@ -27,10 +35,19 @@ function needPosition(intent) {
   return { intent, response: 'I need your location first — enable GPS so I can answer that.', executed: false, needs: 'position' };
 }
 
-async function handleVoice(brain, { text, lat, lng, destination }) {
+async function handleVoice(brain, { text, lat, lng, destination, requester }) {
   const intent = detectIntent(text);
   if (!intent) return null; // let the legacy voice handler answer
   const pos = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) ? { lat: Number(lat), lng: Number(lng) } : null;
+
+  if (intent === 'policy') {
+    const r = brain.knowledge.ask(text);
+    return {
+      intent, executed: false,
+      response: r.answer + (r.sources.length ? ` Sources: ${r.sources.slice(0, 2).map((s) => `[${s.ref}] ${s.file} — ${s.heading}`).join('; ')}.` : ''),
+      data: { knowledge: r },
+    };
+  }
 
   if (intent === 'unsafe_control') {
     return {
@@ -45,13 +62,50 @@ async function handleVoice(brain, { text, lat, lng, destination }) {
     const seg = brain.segmentAt(pos.lat, pos.lng);
     const road = seg ? brain.world.road(seg.cameraId) : null;
     const near = brain.world.nearby(pos.lat, pos.lng, 1000, ['camera'])[0];
+    const place = await geocode.reverse(pos.lat, pos.lng);
+    const where = place && place.label ? place.label + (place.state && !place.label.includes(place.state) ? ', ' + place.state : '') : null;
     return {
       intent, executed: false,
-      response: `You are at ${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)}` +
-        (road && seg.d <= 300 ? `, on or near ${road.displayName}` : '') +
-        (near ? `. Nearest monitored camera: ${near.name}, ${near.distanceM} m away.` : '. No monitored camera within 1 km.'),
-      data: { position: pos, road: road && seg.d <= 300 ? road : null, nearestCamera: near || null },
+      response: (where ? `You are on ${where}` : 'Place name unavailable') +
+        (road && seg.d <= 300 && road.name && (!where || !where.includes(road.name)) ? `, near ${road.displayName}` : '') +
+        (near ? `. Nearest monitored camera: ${near.name}, ${near.distanceM} m away.` : '. No monitored camera within 1 km.') +
+        ` (${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)})`,
+      action: { type: 'fly_to', lat: pos.lat, lng: pos.lng, requiresConfirmation: false },
+      data: { position: pos, place, road: road && seg.d <= 300 ? road : null, nearestCamera: near || null },
     };
+  }
+
+  if (intent === 'show_camera') {
+    const n = (text.match(/(?:camera|cam)\s*([0-9]+)/i) || [])[1];
+    const cam = brain.cameras.find((c, i) => c.id === 'cam' + n || String(i + 1) === n);
+    if (!cam) return { intent, executed: false, response: `Camera ${n} is not in this deployment; ${brain.cameras.length} cameras are configured.` };
+    const seg = brain.pipeline.get(cam.id);
+    return {
+      intent, executed: false,
+      response: `${cam.name}: ` + (seg ? `${seg.vehicleCount} vehicles, ${seg.congestionLevel} (${seg.provenance}, ${seg.ageSec}s ago).` : 'No live data available.'),
+      action: { type: 'fly_to', entity: 'camera', id: cam.id, lat: cam.lat, lng: cam.lng, requiresConfirmation: false },
+      data: { camera: brain.world.camera(cam.id) },
+    };
+  }
+
+  if (intent === 'show_corridor') {
+    const open = brain.corridors.list().filter((c) => ['PENDING_APPROVAL', 'APPROVED', 'ACTIVE'].includes(c.state));
+    if (!open.length) return { intent, executed: false, response: 'No ambulance corridor is open.' };
+    const c = open[0];
+    const s = c.summary || {};
+    return {
+      intent, executed: false,
+      response: `Corridor for ${c.vehicleId} to ${c.destination ? c.destination.name : 'pending destination'} is ${c.state}: ` +
+        `${s.distanceKm != null ? s.distanceKm + ' km, ' : ''}${s.etaSec != null ? 'ETA ' + Math.round(s.etaSec / 60 * 10) / 10 + ' min, ' : ''}${s.intersections || 0} monitored intersection(s). Recommendation mode — no signal has been changed.`,
+      action: { type: 'show_corridor', id: c.corridorId, requiresConfirmation: false },
+      data: { corridor: { corridorId: c.corridorId, state: c.state, summary: s, route: c.route } },
+    };
+  }
+
+  if (intent === 'why_route') {
+    const plan = lastPlans.get(requester || 'anon');
+    if (!plan) return { intent, executed: false, response: 'No route has been planned in this session yet. Ask me to find a route first.' };
+    return { intent, executed: false, response: plan.reasoning.join(' '), data: { plan } };
   }
 
   if (intent === 'around_me' || intent === 'nearby_incidents') {
@@ -95,6 +149,7 @@ async function handleVoice(brain, { text, lat, lng, destination }) {
       dest = { lat: hospital.lat, lng: hospital.lng };
       strategy = 'fastest';
       const plan = options[0].plan;
+      rememberPlan(requester, plan);
       return {
         intent, executed: false,
         response: `Fastest hospital: ${hospital.name}, ${plan.selected.predictedDurationMin} min (${plan.selected.distanceKm} km). ${plan.reasoning[0] || ''}`.trim(),
@@ -104,6 +159,7 @@ async function handleVoice(brain, { text, lat, lng, destination }) {
     }
     if (!dest) return { intent, executed: false, response: 'Where to? Set a destination on the map first, then ask again.', needs: 'destination' };
     const plan = await brain.routing.plan(pos, dest, strategy);
+    rememberPlan(requester, plan);
     return {
       intent, executed: false,
       response: `Route ${plan.selected.label}: ${plan.selected.predictedDurationMin} min, ${plan.selected.distanceKm} km. ${plan.reasoning.join(' ')}`.trim(),

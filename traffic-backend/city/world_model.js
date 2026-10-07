@@ -20,7 +20,10 @@ class WorldModel {
     this.vehicles = new Map();
     this.cameraFeeds = {}; // cameraId -> { provenance, lastFrameAt, lastError }
     this.corridorsRef = () => [];
+    this.places = {}; // cameraId -> Nominatim place hierarchy
   }
+
+  setPlace(cameraId, place) { if (place) this.places[cameraId] = place; }
 
   setRoads(roads) { this.roads = roads || {}; }
   setHospitals(h) { this.hospitals = h || { data: [] }; }
@@ -119,6 +122,7 @@ class WorldModel {
       lat: (r && r.snapped && r.snapped.lat) || cam.lat,
       lng: (r && r.snapped && r.snapped.lng) || cam.lng,
       cameraId,
+      place: this.places[cameraId] || null,
       roadIds: [`road-${cameraId}`],
       // No traffic-signal controller integration exists in this deployment.
       controller: { integrated: false, type: null, note: 'No signal-controller API configured; actions are recommendations only.' },
@@ -135,6 +139,7 @@ class WorldModel {
     return {
       ...cam,
       entityType: 'camera',
+      place: this.places[cameraId] || null,
       feed: {
         provenance: feed.provenance || 'none',
         lastFrameAt: feed.lastFrameAt || null,
