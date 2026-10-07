@@ -341,6 +341,18 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
     if (!info.controller.integrated) eq(st.activePlan, null, 'no controller-confirmed plan');
   });
 
+  await check('decision memory: corridor + signal chain recorded; place query; voice "what happened here"', async () => {
+    const m = (await call('GET', '/api/city/memory?limit=500')).data;
+    ok(Array.isArray(m.records) && m.summary && m.summary.counts);
+    ok(m.records.some((r) => r.kind === 'decision' && r.actor === 'operator'), 'operator decisions recorded');
+    ok(m.records.some((r) => r.kind === 'action'), 'actions recorded');
+    const ch = (await call('GET', '/api/city/memory/chain/' + cid)).data.records;
+    ok(ch.length >= 2 && ch.every((r) => r.chainId === cid), 'corridor chain');
+    const v = (await call('POST', '/api/city/voice', { body: { text: 'What happened here today?', lat: 28.6239, lng: 77.209 } })).data;
+    eq(v.intent, 'history_here'); eq(v.executed, false);
+    ok(v.data.memory && v.data.memory.window.label === 'today');
+  });
+
   await check('satellite analyze: role-gated, validated; hotspots list is labelled', async () => {
     eq((await call('POST', '/api/city/satellite/analyze', { body: {} })).status, 401, 'anonymous');
     eq((await call('POST', '/api/city/satellite/analyze', { body: {}, as: viewer })).status, 403, 'viewer');

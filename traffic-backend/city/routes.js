@@ -384,6 +384,14 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
     }
   });
 
+  // ----- decision memory -----
+  app.get('/api/city/memory', (req, res) => send(res, async () => {
+    const q = req.query || {};
+    const rows = await brain.memory.query({ lat: q.lat, lng: q.lng, radiusM: Math.min(5000, Number(q.radius) || 500), from: q.from, to: q.to, kind: q.kind, entityId: q.entityId, limit: q.limit });
+    return { records: rows, summary: require('./decision_memory').DecisionMemory.summarize(rows) };
+  }));
+  app.get('/api/city/memory/chain/:id', (req, res) => send(res, async () => ({ chainId: req.params.id, records: await brain.memory.chain(req.params.id) })));
+
   // ----- signal controller / signal plans -----
   app.get('/api/city/signals', (req, res) => send(res, async () => ({
     controller: brain.signals.info(),

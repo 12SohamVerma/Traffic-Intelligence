@@ -10,6 +10,7 @@ const lastPlans = new Map(); // requester -> last route plan (for 'why did the A
 function rememberPlan(who, plan) { lastPlans.set(who || 'anon', plan); if (lastPlans.size > 200) lastPlans.delete(lastPlans.keys().next().value); }
 
 const INTENTS = [
+  { id: 'history_here', re: /\bwhat (happened|did (we|you|the system) do)\b|\b(history|decisions?)\b.*\b(here|this (place|road|junction))\b/i },
   { id: 'policy', re: /\b(procedure|policy|sop|protocol|playbook|guideline|what does the platform do|how (do|does|should) .*(corridor|incident|closure|hazard|forecast|simulation))\b/i },
   { id: 'show_camera', re: /\b(show|open|view)\b.*\b(camera|cam)\s*([0-9]+)/i },
   { id: 'show_corridor', re: /\b(show|open|view)\b.*\b(ambulance|green)?\s*corridors?\b/i },
@@ -54,6 +55,20 @@ async function handleVoice(brain, { text, lat, lng, destination, requester }) {
       intent,
       executed: false,
       response: 'I can’t change signals, corridors or closures by voice. Open the Emergency Mobility or WHY panel to review a plan and approve it as an operator. This deployment has no signal-controller integration, so actions are recommendations only.',
+    };
+  }
+
+  if (intent === 'history_here') {
+    if (!pos) return needPosition(intent);
+    const { DecisionMemory, timeWindow } = require('./decision_memory');
+    const w = timeWindow(text);
+    const radiusM = 600;
+    const rows = await brain.memory.query({ lat: pos.lat, lng: pos.lng, radiusM, from: w.from, to: w.to, limit: 300 });
+    const sum = DecisionMemory.summarize(rows);
+    return {
+      intent, executed: false,
+      response: rows.length ? `Within ${radiusM} m, ${w.label}: ${sum.text}` : `Nothing recorded within ${radiusM} m ${w.label}.`,
+      data: { memory: { window: w, radiusM, counts: sum.counts, records: rows.slice(0, 30) } },
     };
   }
 

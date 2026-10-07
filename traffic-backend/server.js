@@ -785,6 +785,7 @@ function getAgenticDecisions() {
 function getMultiAgentFrame() {
   const input = getAgentInput();
   const coordinated = coordinateAgents(input);
+  brain.recordCoordination(coordinated);
   (coordinated.recommendations || []).forEach((r) => {
     (r.relatedEvents || []).forEach((eid) => brain.events.note(eid, 'Decision',
       `${r.recommendation} (${r.executionMode || 'advisory'})`, 'coordinator'));

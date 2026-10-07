@@ -616,5 +616,33 @@ function observe(b, camId, dets, t = Date.now()) {
     assert.strictEqual((await down.apply(c.planId, 'admin')).status, 'FAILED');
   });
 
+  await test('decision memory: event → proposal → decision → action → outcome chain; place/time query; yesterday window', async () => {
+    const { DecisionMemory, timeWindow } = require('../decision_memory');
+    const m = new DecisionMemory({});
+    const here = { lat: 28.6239, lng: 77.209 };
+    let step = 0;
+    const t0 = Date.now() - 86400000;
+    Object.defineProperty(globalThis, '__memTs', { configurable: true, get: () => new Date(t0 + (step++) * 1000).toISOString() });
+    m.record({ kind: 'event', refId: 'EVT-1', chainId: 'EVT-1', ...here, summary: 'accident (high)', ts: globalThis.__memTs });
+    assert.strictEqual(m.record({ kind: 'event', refId: 'EVT-1', chainId: 'EVT-1', ...here, summary: 'accident (high)' }), null, 'duplicate within 60 s ignored');
+    m.record({ kind: 'proposal', refId: 'verify::EVT-1', chainId: 'EVT-1', ...here, actor: 'coordinator', summary: 'Verify and clear incident (80%, advisory)', ts: globalThis.__memTs });
+    m.record({ kind: 'decision', refId: 'EVT-1', chainId: 'EVT-1', ...here, actor: 'operator', summary: 'event investigating EVT-1 by operator', ts: globalThis.__memTs });
+    m.record({ kind: 'action', refId: 'SIG-1', chainId: 'EVT-1', ...here, actor: 'admin', summary: 'signal plan simulated SIG-1 by admin', ts: globalThis.__memTs });
+    m.record({ kind: 'outcome', refId: 'verify::EVT-1', chainId: 'EVT-1', ...here, summary: 'improved (score 0.8 → 0.5)', ts: globalThis.__memTs });
+    m.record({ kind: 'event', refId: 'EVT-2', lat: 28.70, lng: 77.30, summary: 'far away event', ts: globalThis.__memTs });
+    assert.strictEqual(m.record({ kind: 'bogus', summary: 'x' }), null);
+    const chain = await m.chain('EVT-1');
+    assert.deepStrictEqual(chain.map((r) => r.kind), ['event', 'proposal', 'decision', 'action', 'outcome']);
+    const w = timeWindow('What happened here yesterday?');
+    assert.strictEqual(w.label, 'yesterday');
+    const near = await m.query({ ...here, radiusM: 500, from: new Date(Date.now() - 2 * 86400000).toISOString(), to: new Date().toISOString() });
+    assert.strictEqual(near.length, 5, 'far event excluded by radius');
+    const s = DecisionMemory.summarize(near);
+    assert.deepStrictEqual(s.counts, { event: 1, proposal: 1, decision: 1, action: 1, outcome: 1 });
+    assert.ok(/1 event/.test(s.text) && /operator decision/.test(s.text));
+    assert.ok(/No recorded/.test(DecisionMemory.summarize([]).text));
+    assert.strictEqual(timeWindow('last 3 hours').label, 'last 3 hours');
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

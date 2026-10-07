@@ -46,6 +46,7 @@
     'Why was signal time increased?',
     'Why is this route recommended?',
     'Why is congestion predicted here?',
+    'What happened here yesterday?',
   ];
 
   function normalize(text) {

@@ -21,6 +21,7 @@ const { WeatherService } = require('./weather');
 const { TransitService } = require('./transit');
 const { SimulationProviders } = require('./sim_providers');
 const { SignalPlanService } = require('./signal_controller');
+const { DecisionMemory } = require('./decision_memory');
 const axios = require('axios');
 const { KnowledgeBase } = require('./knowledge');
 const path = require('path');
@@ -44,7 +45,9 @@ class CityBrain {
     const cameras = this.cameras;
     this.db = db; // { dbRun, dbQuery }
     this.io = io;
-    this.audit = audit || (() => {});
+    this.memory = new DecisionMemory({ db });
+    const auditSink = audit || (() => {});
+    this.audit = (user, action, id) => { auditSink(user, action, id); this._memAudit(user, action, id); };
     this.forecastCache = new Map();
     this.lastFrame = new Map(); // cameraId -> { framePath, rtspUrl, frameRef, timestamp, provenance }
 
@@ -65,7 +68,7 @@ class CityBrain {
       world: this.world,
       pipeline: this.pipeline,
       predictions: this.predictions,
-      onChange: (c) => this.io && this.io.emit('corridor_update', this._corridorSummary(c)),
+      onChange: (c) => { if (this.io) this.io.emit('corridor_update', this._corridorSummary(c)); this._memCorridor(c); },
       persist: (c) => this._persistCorridor(c),
       audit: (user, action, id) => this.audit(user, action, id),
     });
@@ -81,7 +84,7 @@ class CityBrain {
     // every consumer forecasts through the trained engine (Holt fallback inside)
     this.corridors.predictions = this.forecasting;
     this.simulation = new SimulationEngine({ world: this.world, pipeline: this.pipeline, corridors: this.corridors });
-    this.events.onChange((e) => this.io && this.io.emit('city_event', e));
+    this.events.onChange((e) => { if (this.io) this.io.emit('city_event', e); this._memEvent(e); });
 
     this.world.setRegistry(registry);
     this.world.setWeatherSource(() => this.weather.get());
@@ -626,6 +629,88 @@ class CityBrain {
       reason: (this.events.members(e.eventId).find((m) => m.type === 'road_closure') || {}).description || 'Operator report',
       until: null, reportedBy: (this.events.members(e.eventId)[0] || {}).reportedBy || null,
     }));
+  }
+
+  // ---------- decision memory hooks ----------
+  _locate(id) {
+    if (!id) return {};
+    const e = this.events.get(id);
+    if (e) return { lat: e.latitude, lng: e.longitude, entityId: e.entityId || null, chainId: e.eventId };
+    const c = this.corridors.get(id) || this.corridors.list().find((k) => k.vehicleId === id && !['COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(k.state));
+    if (c) return { lat: c.origin && c.origin.lat, lng: c.origin && c.origin.lng, entityId: c.vehicleId, chainId: c.corridorId };
+    const p = this.signals && this.signals.plans.get(id);
+    if (p) {
+      const it = this.world.intersections().find((i) => i.id === p.intersectionId);
+      return { lat: it && it.lat, lng: it && it.lng, entityId: p.intersectionId, chainId: p.corridorId || p.planId };
+    }
+    const cam = this.cameras.find((x) => x.id === id || `seg-${x.id}` === id || `road-${x.id}` === id);
+    if (cam) return { lat: cam.lat, lng: cam.lng, entityId: cam.id, chainId: id };
+    return { chainId: id };
+  }
+
+  _memEvent(e) {
+    if (!e || !e.eventId || e.kind === 'atomic') return;
+    this._memEventState = this._memEventState || new Map();
+    const st = `${e.status}|${e.lifecycle || ''}|${e.severity}`;
+    if (this._memEventState.get(e.eventId) === st) return;
+    const first = !this._memEventState.has(e.eventId);
+    this._memEventState.set(e.eventId, st);
+    if (this._memEventState.size > 5000) this._memEventState.clear();
+    this.memory.record({
+      kind: 'event', refId: e.eventId, chainId: e.eventId, entityId: e.entityId || null, lat: e.latitude, lng: e.longitude,
+      summary: `${first ? '' : 'updated: '}${e.type} (${e.severity}, ${e.status}${e.lifecycle ? '/' + e.lifecycle : ''}) — ${e.description || (e.memberTypes || []).join(' + ') || e.type}`,
+      data: { sources: e.sources, confidence: e.confidence, provenance: e.provenance, evidence: (e.evidence || []).slice(0, 6) },
+    });
+  }
+
+  _memAudit(user, action, id) {
+    const a = String(action || '');
+    const isDecision = /(approve|reject|lifecycle|event_|modify|escalate|cancel|complete|propose|calibration|camera_)/.test(a) && !/simulated|executed/.test(a);
+    const loc = this._locate(id);
+    this.memory.record({
+      kind: isDecision ? 'decision' : 'action', refId: id || null, chainId: loc.chainId || id, entityId: loc.entityId, lat: loc.lat, lng: loc.lng,
+      actor: user, summary: `${a.replace(/_/g, ' ')} ${id || ''} by ${user}`.trim(),
+    });
+  }
+
+  _memCorridor(c) {
+    if (!['COMPLETED', 'FAILED'].includes(c.state)) return;
+    const eta = c.eta || {};
+    this.memory.record({
+      kind: 'outcome', refId: c.corridorId, chainId: c.corridorId, entityId: c.vehicleId, lat: c.destination ? c.destination.lat : c.origin && c.origin.lat, lng: c.destination ? c.destination.lng : c.origin && c.origin.lng,
+      summary: `corridor ${c.corridorId} ${c.state.toLowerCase()}${eta.actualEtaSec != null ? `: actual ${eta.actualEtaSec} s vs planned ${eta.plannedEtaSec} s${eta.timeSavedSec != null ? `, ${eta.timeSavedSec} s saved vs model` : ''}` : ''}; signals changed: ${c.signalsChanged ? 'yes (confirmed)' : 'no'}`,
+      data: { eta, signalPlans: c.signalPlans || [], signalsChanged: !!c.signalsChanged },
+    });
+  }
+
+  /** Coordinator output → proposals (once per action/target per 10 min) and evaluated outcomes. */
+  recordCoordination(coordinated) {
+    if (!coordinated) return;
+    this._memProposal = this._memProposal || new Map();
+    this._memOutcome = this._memOutcome || new Set();
+    const now = Date.now();
+    (coordinated.recommendations || []).forEach((r) => {
+      const key = `${r.action}::${r.target}`;
+      if (now - (this._memProposal.get(key) || 0) < 10 * 60 * 1000) return;
+      this._memProposal.set(key, now);
+      const loc = this._locate((r.relatedEvents || [])[0] || r.target);
+      this.memory.record({
+        kind: 'proposal', refId: key, chainId: (r.relatedEvents || [])[0] || loc.chainId || r.target, entityId: r.target, lat: loc.lat, lng: loc.lng, actor: 'coordinator',
+        summary: `${r.recommendation} (${Math.round((r.confidence || 0) * 100)}%, ${r.executionMode || 'advisory'})`,
+        data: { action: r.action, confidence: r.confidence, confidenceBasis: r.confidenceBasis, contributors: r.contributors, evidence: (r.evidence || []).slice(0, 5), executionMode: r.executionMode },
+      });
+    });
+    (coordinated.outcomes || []).forEach((o) => {
+      const key = `${o.key}@${o.evaluatedAt}`;
+      if (this._memOutcome.has(key)) return;
+      this._memOutcome.add(key);
+      const loc = this._locate(o.cameraId);
+      this.memory.record({
+        kind: 'outcome', refId: o.key, chainId: o.target, entityId: o.cameraId, lat: loc.lat, lng: loc.lng,
+        summary: `after "${o.action}" on ${o.target}: ${o.outcome} (score ${o.baselineScore} → ${o.laterScore ?? 'n/a'}; ${o.note})`,
+        data: o,
+      });
+    });
   }
 
   _corridorSummary(c) {

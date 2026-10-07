@@ -172,6 +172,21 @@ function initTables() {
       provenance TEXT,
       json TEXT
     )`);
+    db.run(`CREATE TABLE IF NOT EXISTS decision_memory (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts TEXT,
+      kind TEXT,
+      ref_id TEXT,
+      chain_id TEXT,
+      entity_id TEXT,
+      lat REAL,
+      lng REAL,
+      actor TEXT,
+      summary TEXT,
+      json TEXT
+    )`);
+    db.run('CREATE INDEX IF NOT EXISTS idx_decision_memory_ts ON decision_memory (ts)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_decision_memory_chain ON decision_memory (chain_id)');
     db.run(`CREATE TABLE IF NOT EXISTS signal_plans (
       plan_id TEXT PRIMARY KEY,
       intersection_id TEXT,
