@@ -237,3 +237,10 @@
   .cb-badge--live::before, .cb-dock.is-open { animation: none; }
   .cb-why { transition: none; }
 }
+
+/* evidence graph tree (WHY → event) */
+.cb-tree, .cb-tree ul { list-style: none; margin: 0; padding-left: 0.9rem; font-size: 0.7rem; }
+.cb-tree > li { padding-left: 0; }
+.cb-tree li { position: relative; padding: 0.12rem 0 0.12rem 0.6rem; border-left: 1px solid var(--border); color: var(--text-secondary); }
+.cb-tree li b { color: var(--text); }
+.cb-tree--empty { opacity: 0.45; }

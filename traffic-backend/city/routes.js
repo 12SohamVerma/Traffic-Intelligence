@@ -78,6 +78,7 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
     if (!rel) return null;
     return { ...rel, event: { ...rel.event, priority: brain.prioritize(rel.event) } };
   }));
+  app.get('/api/city/events/:id/evidence-graph', (req, res) => send(res, () => brain.evidenceGraph(req.params.id)));
   app.get('/api/city/events/:id/affected-roads', (req, res) => send(res, () => {
     const roads = brain.world.affectedRoads(req.params.id, Number(req.query.radius) || 400);
     return roads ? { eventId: req.params.id, roads } : null;
@@ -116,12 +117,18 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
     return seg || { cameraId: camId(req.params.id), message: 'No live data available' };
   }));
   app.get('/api/city/predict/:id', (req, res) => send(res, () => {
-    const horizons = req.query.horizons ? String(req.query.horizons).split(',').map(Number).filter((h) => h > 0 && h <= 120) : undefined;
-    return brain.predictions.predict(`seg-${camId(req.params.id)}`, horizons);
+    const horizons = req.query.horizons ? String(req.query.horizons).split(',').map(Number).filter((h) => [5, 15, 30, 60].includes(h)) : undefined;
+    return brain.forecasting.predict(`seg-${camId(req.params.id)}`, horizons && horizons.length ? horizons : undefined);
+  }));
+  app.get('/api/city/forecast/models', (req, res) => send(res, () => brain.forecasting.summary()));
+  app.post('/api/city/forecast/train', requireRole(['admin']), (req, res) => send(res, async () => {
+    const s = await brain.forecasting.train();
+    brain.audit(userOf(req), 'model_retrain', Object.values(s.horizons).map((h) => `+${h.horizonMin}m:${h.served}`).join(','));
+    return s;
   }));
   app.get('/api/city/predict', (req, res) => send(res, async () => {
     const out = [];
-    for (const c of brain.cameras) out.push(await brain.predictions.predict(`seg-${c.id}`));
+    for (const c of brain.cameras) out.push(await brain.forecasting.predict(`seg-${c.id}`));
     return { predictions: out, models: brain.predictions.models.map((m) => ({ name: m.name, method: m.method })) };
   }));
 
@@ -201,6 +208,7 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
     const to = parseLngLat(req.query.to);
     if (!from || !to) throw Object.assign(new Error('from and to required as lng,lat'), { statusCode: 400 });
     const plan = await brain.routing.plan(from, to, String(req.query.strategy || 'fastest'));
+    brain.noteRouteDelay(plan);
     if (req.query.why === '1') plan.explanation = plan.reasoning.join(' ');
     return plan;
   }));

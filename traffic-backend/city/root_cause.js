@@ -48,6 +48,10 @@ const ACTIONS = {
   emergency_operation: [
     { action: 'monitor_corridor_impact', text: 'Monitor cross-traffic impact of the active emergency corridor' },
   ],
+  vehicle_slowdown: [
+    { action: 'verify_slowdown', text: 'Verify the slowdown on CCTV and check for a blockage downstream' },
+    { action: 'route_advisory', text: 'Advise alternate routes while vehicles are moving below half of free-flow speed' },
+  ],
   unexplained_high_density: [
     { action: 'verify_on_cctv', text: 'Verify conditions on CCTV — high density without an identified cause' },
   ],
@@ -124,6 +128,14 @@ class RootCauseEngine {
         causes.push({ cause: 'upstream_spillback', score: 0.4 * n.confidence, evidence: [ev('Neighbouring segment congested', `${this.world.road(c.id).displayName}: score ${n.score} at ${Math.round(d)} m`, `seg-${c.id}`)] });
       }
     });
+
+    // 6b. tracked slowdown (only from real multi-frame speed estimates)
+    if (seg.speed && seg.speed.status === 'ESTIMATED' && seg.speed.estimatedSpeed != null) {
+      const free = freeSpeed(road);
+      if (seg.speed.estimatedSpeed < 0.5 * free) {
+        causes.push({ cause: 'vehicle_slowdown', score: Math.min(0.8, 0.5 * (1 - seg.speed.estimatedSpeed / free) + 0.3 * (seg.speed.speedConfidence || 0)), evidence: [ev('Tracked speed', `${seg.speed.estimatedSpeed} km/h vs free-flow ${free} km/h (${seg.speed.source}, confidence ${seg.speed.speedConfidence})`)] });
+      }
+    }
 
     // 7. pedestrians
     if (seg.persons >= 6) {

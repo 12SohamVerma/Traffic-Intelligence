@@ -19,6 +19,7 @@
     upstream_spillback: 'Upstream spillback',
     pedestrian_activity: 'Pedestrian activity',
     emergency_operation: 'Active emergency corridor',
+    vehicle_slowdown: 'Tracked vehicle slowdown',
     unexplained_high_density: 'High density — cause not identified',
     emergency_vehicle: 'Emergency vehicle request',
   };
@@ -160,7 +161,31 @@
     root.classList.add('is-open');
     return global.TMSApi.city.why(kind, id, query).then(function (res) {
       render(res.ok ? res.data : { error: (res.data && res.data.error) || 'Explanation unavailable' });
+      if (kind === 'event' && res.ok) return renderEvidenceGraph(id);
     }).catch(function () { render({ error: 'Explanation unavailable' }); });
+  }
+
+  var BRANCH_LABEL = { cctv: 'CCTV', lane: 'Lane AI', satellite: 'Satellite', route: 'Routing', gps: 'GPS', operator: 'Operator', historical: 'Historical (same place)' };
+
+  function renderEvidenceGraph(eventId) {
+    return fetch('/api/city/events/' + encodeURIComponent(eventId) + '/evidence-graph', { credentials: 'include' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (g) {
+        if (!g) return;
+        var body = document.getElementById('cbWhyBody');
+        var html = '<ul class="cb-tree"><li><b>' + esc(g.event.eventId) + '</b> · ' + esc(g.event.type) + ' · ' + Math.round(g.event.confidence * 100) + '%<ul>' +
+          Object.keys(BRANCH_LABEL).map(function (k) {
+            var leaves = g.branches[k] || [];
+            return '<li class="' + (leaves.length ? '' : 'cb-tree--empty') + '">' + BRANCH_LABEL[k] + ' <span class="cb-note">(' + leaves.length + ')</span>' +
+              (leaves.length ? '<ul>' + leaves.slice(0, 5).map(function (l) {
+                var ev = (l.evidence || [])[0];
+                return '<li><span class="cc-mono">' + esc(l.eventId) + '</span> ' + esc(l.type) + (l.confidence != null ? ' · ' + Math.round(l.confidence * 100) + '%' : '') +
+                  (ev ? ' — ' + esc(ev.label) + ': ' + esc(ev.value) : '') + (l.resolvedAt ? ' · resolved ' + esc(new Date(l.resolvedAt).toLocaleString()) : '') + '</li>';
+              }).join('') + '</ul>' : '') + '</li>';
+          }).join('') + '</ul></li></ul>' +
+          '<div class="cb-note">' + g.fusion.independentBranches.length + ' independent branch(es): ' + esc(g.fusion.independentBranches.join(', ') || 'none') + '. ' + esc(g.fusion.rule) + '</div>';
+        body.insertAdjacentHTML('beforeend', section('Evidence graph', html));
+      }).catch(function () {});
   }
 
   function show(why) {

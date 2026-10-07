@@ -263,6 +263,22 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
     eq((await call('DELETE', '/api/city/cameras/itest-cal/calibration', { as: admin })).status, 200);
     eq((await call('DELETE', '/api/city/cameras/itest-cal', { as: admin })).status, 200);
   });
+  await check('sensor fusion: evidence graph with independent branches', async () => {
+    const r = await call('POST', '/api/city/events', { body: { type: 'accident', lat: 28.6268, lng: 77.2150, severity: 'medium', description: 'itest fusion' }, as: op });
+    await call('POST', '/api/city/vehicles/probe-fusion/position', { body: { type: 'car', lat: 28.6266, lng: 77.2148, speedKmh: 4, accuracy: 10 }, as: op });
+    const g = (await call('GET', `/api/city/events/${r.data.event.eventId}/evidence-graph`)).data;
+    ok(g.branches && Array.isArray(g.branches.operator) && g.branches.operator.length >= 1);
+    ok(Array.isArray(g.fusion.independentBranches) && 'historicalRecurrence' in g.fusion);
+  });
+  await check('forecast models: evaluation only from validation data', async () => {
+    const s = (await call('GET', '/api/city/forecast/models')).data;
+    Object.values(s.horizons || {}).forEach((h) => {
+      if (h.evaluation) ok(h.evaluation.persistence.samples >= 10, 'validation samples');
+      else ok(h.reason, 'reason when no evaluation');
+    });
+    const p = (await call('GET', '/api/city/predict/cam1')).data;
+    p.horizons.forEach((h) => ok(h.available ? ('modelVersion' in h && 'forecastTimestamp' in h) : (h.reason || h.servedReason)));
+  });
   await check('segment exposes speed object (UNKNOWN with reason when not measurable)', async () => {
     const s = (await call('GET', '/api/city/congestion/cam1')).data;
     ok(s.speed && 'estimatedSpeed' in s.speed && s.speed.status);

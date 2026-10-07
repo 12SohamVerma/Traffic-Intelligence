@@ -16,6 +16,7 @@ const { Observer } = require('./observer');
 const { Perception } = require('./perception');
 const { CalibrationStore } = require('./lane_calibration');
 const { estimateCameraSpeed } = require('./speed_estimator');
+const { ForecastingService } = require('./forecasting');
 const axios = require('axios');
 const { KnowledgeBase } = require('./knowledge');
 const path = require('path');
@@ -62,9 +63,17 @@ class CityBrain {
       persist: (c) => this._persistCorridor(c),
       audit: (user, action, id) => this.audit(user, action, id),
     });
+    this.forecasting = new ForecastingService({
+      loadHistory: (seg) => this._loadObservationHistory(seg),
+      incidentAt: (seg) => this._incidentWindows(seg),
+      fallback: this.predictions,
+      db,
+    });
     this.world.setCorridorSource(() => this.corridors.list().map((c) => this._corridorSummary(c)));
-    this.rootCause = new RootCauseEngine({ world: this.world, pipeline: this.pipeline, events: this.events, predictions: this.predictions, corridors: this.corridors });
-    this.routing = new RoutingEngine({ world: this.world, pipeline: this.pipeline, events: this.events, predictions: this.predictions });
+    this.rootCause = new RootCauseEngine({ world: this.world, pipeline: this.pipeline, events: this.events, predictions: this.forecasting, corridors: this.corridors });
+    this.routing = new RoutingEngine({ world: this.world, pipeline: this.pipeline, events: this.events, predictions: this.forecasting });
+    // every consumer forecasts through the trained engine (Holt fallback inside)
+    this.corridors.predictions = this.forecasting;
     this.simulation = new SimulationEngine({ world: this.world, pipeline: this.pipeline, corridors: this.corridors });
     this.events.onChange((e) => this.io && this.io.emit('city_event', e));
 
@@ -95,6 +104,8 @@ class CityBrain {
     setInterval(() => this.events.sweep(), 30000);
     this.speedTimer = setInterval(() => this._speedTick().catch(() => {}), Number(process.env.SPEED_INTERVAL_MS) || 60000);
     setInterval(() => this._refreshForecasts().catch(() => {}), 30000);
+    this.forecasting.train().then((s) => console.log('[forecast] trained:', Object.values(s.horizons).map((h) => `+${h.horizonMin}m ${h.served}`).join(', '))).catch((e) => console.warn('[forecast] training failed:', e.message));
+    setInterval(() => this.forecasting.train().catch(() => {}), Number(process.env.FORECAST_RETRAIN_MS) || 30 * 60 * 1000);
     setInterval(() => this._loadReferenceData(), 6 * 3600 * 1000);
   }
 
@@ -171,8 +182,8 @@ class CityBrain {
     }
     if (this.db) {
       this.db.dbRun(
-        'INSERT INTO city_observations (camera_id, timestamp, vehicle_count, pcu, density, score, provenance) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [obs.cameraId, seg.timestamp, seg.vehicleCount, seg.pcu, seg.density, seg.score, seg.provenance]
+        'INSERT INTO city_observations (camera_id, timestamp, vehicle_count, pcu, density, score, provenance, occupancy, speed_kmh) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [obs.cameraId, seg.timestamp, seg.vehicleCount, seg.pcu, seg.density, seg.score, seg.provenance, seg.maxLaneOccupancy, this.pipeline.speedOf(obs.cameraId).estimatedSpeedKmh]
       ).catch(() => {});
     }
     this._eventsFromSegment(seg, cam);
@@ -329,9 +340,36 @@ class CityBrain {
     };
   }
 
+  /** Observation history for training (14 days, all roads) or features (2 h, one road). */
+  async _loadObservationHistory(seg) {
+    if (!this.db) return {};
+    const since = new Date(Date.now() - (seg ? 2 * 3600e3 : 14 * 86400e3)).toISOString();
+    const rows = await this.db.dbQuery(
+      seg
+        ? 'SELECT camera_id, timestamp, vehicle_count, score, occupancy, speed_kmh FROM city_observations WHERE camera_id = ? AND timestamp >= ? ORDER BY timestamp ASC'
+        : 'SELECT camera_id, timestamp, vehicle_count, score, occupancy, speed_kmh FROM city_observations WHERE timestamp >= ? ORDER BY timestamp ASC LIMIT 300000',
+      seg ? [seg, since] : [since]
+    );
+    const out = {};
+    rows.forEach((r) => {
+      (out[r.camera_id] = out[r.camera_id] || []).push({ t: Date.parse(r.timestamp), score: r.score, vehicleCount: r.vehicle_count, occupancy: r.occupancy, speed: r.speed_kmh });
+    });
+    return out;
+  }
+
+  /** (t) → whether an incident/hazard event was active within 400 m of the road at time t. */
+  _incidentWindows(seg) {
+    const cam = this.cameras.find((c) => c.id === seg);
+    if (!cam) return () => false;
+    const wins = [...this.events.correlated.values()]
+      .filter((e) => (e.family === 'incident' || e.family === 'hazard') && haversine(cam, { lat: e.latitude, lng: e.longitude }) <= 400)
+      .map((e) => [Date.parse(e.firstSeen || e.timestamp), e.resolvedAt ? Date.parse(e.resolvedAt) : Date.now()]);
+    return (t) => wins.some(([a, b]) => t >= a && t <= b);
+  }
+
   async _refreshForecasts() {
     for (const cam of this.cameras) {
-      const f = await this.predictions.predict(`seg-${cam.id}`, [15]);
+      const f = await this.forecasting.predict(`seg-${cam.id}`, [15]);
       this.forecastCache.set(cam.id, f);
     }
   }
@@ -446,6 +484,59 @@ class CityBrain {
   enrichEvents(list) {
     return list.map((e) => ({ ...e, priority: this.prioritize(e) }))
       .sort((a, b) => b.priority.score - a.priority.score);
+  }
+
+  /**
+   * Evidence graph for a correlated event:
+   *   event ├─ cctv ├─ lane ├─ satellite ├─ route ├─ gps ├─ operator └─ historical
+   * Leaves are the atomic observations (with their own evidence and provenance); the historical
+   * branch lists earlier resolved events of the same family within 400 m from SQLite.
+   */
+  async evidenceGraph(eventId) {
+    const e = this.events.get(eventId);
+    if (!e || e.kind !== 'correlated') return null;
+    const branchOf = { yolo: 'cctv', cctv: 'cctv', lane_ai: 'lane', satellite_ai: 'satellite', routing: 'route', gps: 'gps', operator: 'operator', system: 'operator' };
+    const branches = { cctv: [], lane: [], satellite: [], route: [], gps: [], operator: [], historical: [] };
+    this.events.members(eventId).forEach((m) => {
+      branches[branchOf[m.source] || 'operator'].push({
+        eventId: m.eventId, type: m.type, source: m.source, entityId: m.entityId, confidence: m.confidence,
+        timestamp: m.timestamp, provenance: m.provenance, evidence: m.evidence,
+      });
+    });
+    if (this.db) {
+      try {
+        const rows = await this.db.dbQuery("SELECT json FROM city_events WHERE kind = 'correlated' AND status = 'resolved' AND event_id != ? ORDER BY timestamp DESC LIMIT 400", [eventId]);
+        rows.map((r) => JSON.parse(r.json))
+          .filter((h) => h.family === e.family && haversine({ lat: h.latitude, lng: h.longitude }, { lat: e.latitude, lng: e.longitude }) <= 400)
+          .slice(0, 10)
+          .forEach((h) => branches.historical.push({ eventId: h.eventId, type: h.type, sources: h.sources, confidence: h.confidence, timestamp: h.firstSeen || h.timestamp, resolvedAt: h.resolvedAt || null, provenance: h.provenance }));
+      } catch (_) { /* history unavailable */ }
+    }
+    const present = Object.entries(branches).filter(([k, v]) => k !== 'historical' && v.length).map(([k]) => k);
+    return {
+      event: { eventId: e.eventId, type: e.type, family: e.family, lifecycle: e.lifecycle, confidence: e.confidence, severity: e.severity, sources: e.sources },
+      branches,
+      fusion: {
+        independentBranches: present,
+        rule: 'same family within 350 m and 15 min; confidence = noisy-OR over distinct sources',
+        historicalRecurrence: branches.historical.length,
+      },
+    };
+  }
+
+  /** Routing evidence: a monitored road on a requested route is predicted to add ≥ 60 s of delay. */
+  noteRouteDelay(plan) {
+    (plan.candidates || []).forEach((c) => (c.monitoredRoads || []).forEach((r) => {
+      if (!r.observed || (r.predictedDelaySec || 0) < 60) return;
+      const cam = this.cameras.find((x) => x.id === r.cameraId);
+      if (!cam) return;
+      this.events.ingest({
+        type: 'route_delay', source: 'routing', entityId: cam.id + ':routing', latitude: cam.lat, longitude: cam.lng,
+        confidence: r.confidence != null ? r.confidence : 0.4, severity: r.predictedDelaySec >= 180 ? 'high' : 'medium', provenance: 'derived',
+        evidence: [{ label: 'Routing delay', value: `${r.road}: +${r.predictedDelaySec}s predicted (${r.predictedAtHorizonMin ? 'forecast +' + r.predictedAtHorizonMin + 'm' : 'current state'})` }],
+        description: `Routing engine predicts +${r.predictedDelaySec}s on ${r.road}`,
+      });
+    }));
   }
 
   feedHealth() {

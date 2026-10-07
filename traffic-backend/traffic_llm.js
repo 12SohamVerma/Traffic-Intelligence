@@ -305,6 +305,7 @@ const CAUSE_TEXT = {
   upstream_spillback: 'queues spilling back from a congested neighbouring road',
   pedestrian_activity: 'heavy pedestrian activity',
   emergency_operation: 'an active emergency corridor',
+  vehicle_slowdown: 'vehicles moving well below free-flow speed (tracked)',
   unexplained_high_density: 'high vehicle density with no identified cause yet',
 };
 

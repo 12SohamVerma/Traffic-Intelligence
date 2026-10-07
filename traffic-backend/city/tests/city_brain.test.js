@@ -402,5 +402,29 @@ function observe(b, camId, dets, t = Date.now()) {
     assert.strictEqual(empty.baseConfidence, null, 'no detections → unknown confidence, not a prior');
   });
 
+  await test('forecasting: trained ridge-AR beats persistence on held-out data; metrics computed; insufficient data refused', async () => {
+    const { ForecastingService } = require('../forecasting');
+    // TEST DATA: deterministic periodic series (period 30 min) with seeded pseudo-noise
+    let seed = 7;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 - 0.5; };
+    const t0 = Date.parse('2026-01-01T00:00:00Z');
+    const mk = (phase) => Array.from({ length: 400 }, (_, i) => ({
+      t: t0 + i * 60000, score: Math.max(0, Math.min(1, 0.5 + 0.3 * Math.sin((2 * Math.PI * (i + phase)) / 30) + 0.03 * rnd())), vehicleCount: 10, occupancy: 0.2, speed: null,
+    }));
+    const history = { camA: mk(0), camB: mk(7) };
+    const fallback = { predict: async (id, hs) => ({ entityId: id, available: false, horizons: (hs || [5, 15, 30, 60]).map((h) => ({ horizonMin: h, available: false, reason: 'fallback' })) }) };
+    const fs1 = new ForecastingService({ loadHistory: async (seg) => (seg ? { [seg]: history[seg] } : history), fallback });
+    const s = await fs1.train();
+    const h15 = s.horizons[15];
+    assert.strictEqual(h15.served, 'ridge-ar', h15.reason);
+    assert.ok(h15.evaluation['ridge-ar'].rmse < h15.evaluation.persistence.rmse);
+    assert.ok(h15.evaluation['ridge-ar'].samples >= 10 && h15.evaluation['ridge-ar'].macroF1 >= 0);
+    const tiny = new ForecastingService({ loadHistory: async () => ({ camA: history.camA.slice(0, 20) }), fallback });
+    const s2 = await tiny.train();
+    assert.strictEqual(s2.horizons[5].served, 'holt-linear');
+    assert.ok(/insufficient history/.test(s2.horizons[5].reason));
+    assert.strictEqual(s2.horizons[5].evaluation, null, 'no metrics without validation data');
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

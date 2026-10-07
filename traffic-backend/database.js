@@ -139,6 +139,16 @@ function initTables() {
       provenance TEXT
     )`);
     db.run('CREATE INDEX IF NOT EXISTS idx_city_obs_cam_ts ON city_observations (camera_id, timestamp)');
+    // Stage 13 feature columns (ignore 'duplicate column' on existing databases)
+    db.run('ALTER TABLE city_observations ADD COLUMN occupancy REAL', () => {});
+    db.run('ALTER TABLE city_observations ADD COLUMN speed_kmh REAL', () => {});
+    db.run(`CREATE TABLE IF NOT EXISTS model_evaluations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT,
+      horizon_min INTEGER,
+      served TEXT,
+      json TEXT
+    )`);
     db.run(`CREATE TABLE IF NOT EXISTS detections (
       detection_id TEXT PRIMARY KEY,
       source TEXT,
