@@ -19,6 +19,23 @@ os.environ.setdefault("LANE_MODEL_PATH", os.path.join(PROJECT_ROOT, "ai_models",
 os.environ.setdefault("SATELLITE_MODEL_PATH", os.path.join(PROJECT_ROOT, "ai_models", "Statellite_best.pt"))
 
 app = Flask(__name__)
+
+# Service-to-service authentication: when AI_SERVICE_TOKEN is set, every request except /health must carry
+# X-Service-Token (sent by the Node backend). Browsers never talk to this service directly.
+import hmac
+
+AI_SERVICE_TOKEN = os.environ.get("AI_SERVICE_TOKEN", "")
+
+
+@app.before_request
+def _require_service_token():
+    if not AI_SERVICE_TOKEN or request.path == "/health" or request.method == "OPTIONS":
+        return None
+    supplied = request.headers.get("X-Service-Token", "")
+    if not hmac.compare_digest(supplied.encode("utf-8"), AI_SERVICE_TOKEN.encode("utf-8")):
+        return jsonify({"error": "unauthorized"}), 401
+    return None
+
 STATIC_DIR = os.path.join(PROJECT_ROOT, "static")
 
 os.makedirs(STATIC_DIR, exist_ok=True)

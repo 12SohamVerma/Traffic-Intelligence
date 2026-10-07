@@ -71,7 +71,7 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
   await check('SQLite file not downloadable', async () => eq((await call('GET', '/traffic-backend/traffic.db', { raw: true })).status, 404));
   await check('backend source not downloadable', async () => eq((await call('GET', '/traffic-backend/server.js', { raw: true })).status, 404));
   await check('encoded traversal blocked', async () => eq((await call('GET', '/traffic-backend%2Fdatabase.js', { raw: true })).status, 404));
-  await check('model path traversal falls back to default model', async () => eq((await call('GET', '/detect-image?type=satellite&model=..%2F..%2Fai_api.py', { raw: true })).status, 200));
+  await check('model path traversal falls back to default model', async () => eq((await call('GET', '/detect-image?type=satellite&model=..%2F..%2Fai_api.py', { raw: true, as: viewer })).status, 200));
   await check('rate-limit headers on /api/city', async () => ok((await call('GET', '/api/city/status')).headers.get('ratelimit-limit')));
   await check('security headers present', async () => ok((await call('GET', '/login.html', { raw: true })).headers.get('x-content-type-options') === 'nosniff'));
   await check('malformed route input → 400', async () => eq((await call('GET', '/api/city/route?from=abc&to=1,2')).status, 400));
@@ -100,9 +100,9 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
   await check('OSRM single route', async () => ok((await call('GET', '/api/route/driving?from=77.2090,28.6139&to=77.2295,28.6129')).data.distance_km));
   await check('OSRM multi-stop route', async () => eq((await call('POST', '/api/route/multi', { body: { waypoints: [{ lat: 28.6139, lng: 77.209 }, { lat: 28.6129, lng: 77.2295 }, { lat: 28.6315, lng: 77.2167 }] } })).status, 200));
   for (const t of ['cctv', 'lane', 'satellite']) {
-    await check('YOLO ' + t, async () => eq((await call('GET', '/detect-image?type=' + t, { raw: true })).status, 200));
+    await check('YOLO ' + t, async () => eq((await call('GET', '/detect-image?type=' + t, { raw: true, as: viewer })).status, 200));
   }
-  await check('YOLO alternate satellite model', async () => eq((await call('GET', '/detect-image?type=satellite&model=Statellite_last.pt', { raw: true })).status, 200));
+  await check('YOLO alternate satellite model', async () => eq((await call('GET', '/detect-image?type=satellite&model=Statellite_last.pt', { raw: true, as: viewer })).status, 200));
   await check('Socket.IO handshake', async () => ok(String((await call('GET', '/socket.io/?EIO=4&transport=polling')).data).includes('sid')));
   for (const p of ['/login.html', '/city-command.html', '/traffic-dashboard.html', '/traffic-management.html', '/traffic-digital-twin.html', '/ai-command-center.html', '/ai-operations-center.html', '/satellite-prediction.html', '/index.html', '/logs-dashboard.html']) {
     await check('page ' + p, async () => eq((await call('GET', p, { raw: true })).status, 200));
@@ -351,6 +351,14 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
     const v = (await call('POST', '/api/city/voice', { body: { text: 'What happened here today?', lat: 28.6239, lng: 77.209 } })).data;
     eq(v.intent, 'history_here'); eq(v.executed, false);
     ok(v.data.memory && v.data.memory.window.label === 'today');
+  });
+
+  await check('security: detect proxies require login; password change validates', async () => {
+    eq((await call('GET', '/detect-image?type=cctv')).status, 401, 'anon detect-image');
+    eq((await call('POST', '/detect-json?type=cctv', { body: {} })).status, 401, 'anon detect-json');
+    eq((await call('POST', '/api/account/password', { body: { currentPassword: 'x', newPassword: 'y' } })).status, 401, 'anon password change');
+    eq((await call('POST', '/api/account/password', { body: { currentPassword: 'wrong', newPassword: 'Strong-Password-99' }, as: viewer })).status, 401, 'wrong current');
+    eq((await call('POST', '/api/account/password', { body: { currentPassword: 'viewer123', newPassword: 'short' }, as: viewer })).status, 400, 'weak');
   });
 
   await check('satellite analyze: role-gated, validated; hotspots list is labelled', async () => {

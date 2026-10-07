@@ -229,7 +229,18 @@ function initTables() {
       role TEXT
     )`, () => {
       db.get('SELECT COUNT(*) as count FROM users', [], (err, row) => {
-        if (!err && row && row.count === 0) {
+        if (!err && row && row.count === 0 && process.env.NODE_ENV === 'production') {
+          // Production never seeds well-known passwords. Optional bootstrap admin from ADMIN_INITIAL_PASSWORD.
+          const initial = process.env.ADMIN_INITIAL_PASSWORD || '';
+          if (initial.length >= 12) {
+            const bcrypt = require('bcryptjs');
+            db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', [process.env.ADMIN_INITIAL_USERNAME || 'admin', bcrypt.hashSync(initial, 10), 'admin'], () => markReady());
+            console.log('Created bootstrap admin from ADMIN_INITIAL_PASSWORD (production; no default accounts seeded).');
+          } else {
+            console.warn('No users exist and ADMIN_INITIAL_PASSWORD (>= 12 chars) is not set: nobody can log in. Default accounts are not seeded in production.');
+            markReady();
+          }
+        } else if (!err && row && row.count === 0) {
           const bcrypt = require('bcryptjs');
           const adminHash = bcrypt.hashSync('admin123', 10);
           const operatorHash = bcrypt.hashSync('operator123', 10);

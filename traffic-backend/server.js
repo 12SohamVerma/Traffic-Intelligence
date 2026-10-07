@@ -18,6 +18,8 @@ const { registerCityRoutes } = require('./city/routes');
 const metrics = require('./metrics');
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+if (require('./service_token').installServiceToken()) console.log('[security] AI service token enabled for Node → Flask calls');
+else if (IS_PRODUCTION) console.warn('[security] AI_SERVICE_TOKEN not set — the Flask AI service relies on network isolation only');
 const PYTHON_AI_BASE =(process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect').replace(/\/detect(\?.*)?$/i, '');
 
 // Latest YOLO / Flask detection cache (feeds agentic layer; does not replace YOLO)
@@ -223,6 +225,21 @@ app.get('/', (req, res) => {
     return res.redirect('/city-command.html');
   }
   res.redirect('/login.html');
+});
+
+// Change own password (authenticated; audited). Sessions issued before the change stay valid until expiry.
+app.post('/api/account/password', requireAuth, async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  const user = await dbGet('SELECT * FROM users WHERE username = ?', [req.user.username]).catch(() => null);
+  if (!user || !bcrypt.compareSync(String(currentPassword || ''), user.password_hash)) {
+    return res.status(401).json({ ok: false, message: 'Current password is incorrect.' });
+  }
+  const pwd = String(newPassword || '');
+  const weak = pwd.length < 12 || !/[A-Za-z]/.test(pwd) || !/[0-9]/.test(pwd) || ['admin123', 'operator123', 'viewer123'].includes(pwd) || pwd === String(currentPassword);
+  if (weak) return res.status(400).json({ ok: false, message: 'New password must be at least 12 characters, contain letters and digits, and differ from the current/default passwords.' });
+  await dbRun('UPDATE users SET password_hash = ? WHERE username = ?', [bcrypt.hashSync(pwd, 10), user.username]);
+  dbRun('INSERT INTO audit_log (timestamp, username, action, resource, result) VALUES (?, ?, ?, ?, ?)', [new Date().toISOString(), user.username, 'password_change', 'account', 'success']).catch(() => {});
+  return res.json({ ok: true });
 });
 
 // Auth API
@@ -614,7 +631,7 @@ function getSampleImagePath(feedType) {
 }
 
 // Python AI detect bridge route (returns annotated image)
-app.post('/detect-json', async (req, res) => {
+app.post('/detect-json', requireAuth, async (req, res) => {
   // JSON-only proxy (multipart/form-data expected)
   try {
     const pyBase = process.env.PYTHON_AI_DETECT_URL || 'http://127.0.0.1:5000/detect';
@@ -676,11 +693,11 @@ async function handleDetectImage(req, res) {
   }
 }
 
-app.get('/detect-image', handleDetectImage);
-app.post('/detect-image', handleDetectImage);
+app.get('/detect-image', requireAuth, handleDetectImage);
+app.post('/detect-image', requireAuth, handleDetectImage);
 
 // Backward-compatible route (old pages call /detect)
-app.post('/detect', async (req, res) => {
+app.post('/detect', requireAuth, async (req, res) => {
   const contentType = String(req.headers['content-type'] || '');
   if (contentType.includes('multipart/form-data')) {
     try {

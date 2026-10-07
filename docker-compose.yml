@@ -34,6 +34,8 @@ services:
       NODE_ENV: production
       PORT: "3000"
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (see .env.example)}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
       PYTHON_AI_DETECT_URL: http://flask-ai:${AI_PORT:-5000}/detect
       SQLITE_PATH: /var/lib/traffic/traffic.db
       TRUST_PROXY: "1"
@@ -94,6 +96,7 @@ services:
         INSTALL_ADVANCED: ${INSTALL_ADVANCED:-false}
     environment:
       PORT: ${AI_PORT:-5000}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-template}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
