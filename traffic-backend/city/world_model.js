@@ -184,6 +184,8 @@ class WorldModel {
   }
 
   // ---------- queries ----------
+  setWeatherSource(fn) { this.weatherSource = fn; }
+
   snapshot() {
     const roads = this.roads_();
     const observed = roads.filter((r) => r.state && !r.state.stale);
@@ -204,6 +206,7 @@ class WorldModel {
         note: 'No traffic-signal controller integration; corridor and signal actions are recommendation/simulation only.',
       },
       corridors: this.corridorsRef(),
+      weather: this.weatherSource ? this.weatherSource() : { available: false, message: 'Weather data unavailable' },
       dataState: this.dataState(observed.length, roads.length),
       sources: {
         roads: Object.values(this.roads).some((r) => r && r.source === 'openstreetmap') ? 'OpenStreetMap (ODbL)' : 'OSRM nearest / none',

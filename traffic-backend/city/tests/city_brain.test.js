@@ -459,5 +459,28 @@ function observe(b, camId, dets, t = Date.now()) {
     assert.strictEqual(analyze({ detections: dets, bounds: { north: 1, south: 2, east: 3, west: 4 } }).geolocated, false);
   });
 
+  await test('weather: impact factors, unavailable provider, failure keeps no fabricated values, weather scenario', async () => {
+    const { WeatherService, trafficImpact, PROVIDERS } = require('../weather');
+    assert.strictEqual(trafficImpact({ precipitationMmH: 0, visibilityM: 10000, windKmh: 5, weatherCode: 0 }).adverse, false);
+    const heavy = trafficImpact({ precipitationMmH: 12, visibilityM: 300, windKmh: 10, weatherCode: 65 });
+    assert.ok(heavy.adverse && heavy.capacityFactor < 0.8 && heavy.reasons.length === 2);
+    const off = new WeatherService({ provider: 'none' });
+    assert.strictEqual(off.get().available, false);
+    assert.strictEqual(off.get().message, 'Weather data unavailable');
+    PROVIDERS.failing = { name: 'failing', async current() { throw new Error('network down'); } };
+    const bad = new WeatherService({ provider: 'failing' });
+    bad.setLocation(28.6, 77.2);
+    const r = await bad.refresh();
+    assert.strictEqual(r.available, false);
+    assert.ok(/network down/.test(r.reason));
+    assert.strictEqual(r.temperatureC, undefined, 'no values without data');
+    PROVIDERS.fixed = { name: 'fixed', async current() { return { observedAt: new Date().toISOString(), temperatureC: 20, precipitationMmH: 10, visibilityM: 5000, windKmh: 5, weatherCode: 65 }; } };
+    const ok1 = new WeatherService({ provider: 'fixed' });
+    ok1.setLocation(28.6, 77.2);
+    const w = await ok1.refresh();
+    assert.ok(w.available && w.impact.capacityFactor === 0.85 && w.condition === 'heavy rain' && /fixed/.test(w.label));
+    delete PROVIDERS.failing; delete PROVIDERS.fixed;
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

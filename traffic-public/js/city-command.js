@@ -160,6 +160,14 @@
       ' <span class="cb-note">' + (ds.observedSegments ? ds.observedSegments + '/' + ds.totalSegments + ' roads' : EMPTY) + '</span>';
     var ma = S.combined && S.combined.multiAgent;
     document.getElementById('ccBrain').textContent = ma ? (ma.coordinationStatus || 'active') + ' · ' + (ma.activeAgentCount || 0) + ' agents · ' + (ma.recommendations || []).length + ' rec.' : 'waiting for coordinator…';
+    var w = S.state && S.state.weather;
+    var wEl = document.getElementById('ccWeather');
+    if (wEl) {
+      wEl.innerHTML = w && w.available
+        ? esc(w.condition) + ' ' + Math.round(w.temperatureC) + '°C' + (w.precipitationMmH ? ' · ' + w.precipitationMmH + ' mm/h' : '') + (w.impact && w.impact.adverse ? ' <span class="cc-state cc-state--DEGRADED">cap ×' + w.impact.capacityFactor + '</span>' : '')
+        : '<span class="cb-note">Weather data unavailable</span>';
+      wEl.title = w && w.available ? w.label + (w.impact ? ' — ' + w.impact.method : '') : ((w && w.reason) || 'no provider');
+    }
     var o = S.metrics ? S.metrics.overall : 'UNKNOWN';
     document.getElementById('ccHealth').innerHTML = '<span class="cc-state cc-state--' + o + '">' + o + '</span>';
   }

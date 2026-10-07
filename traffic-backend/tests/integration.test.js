@@ -285,6 +285,21 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
     if (s.speed.status === 'UNKNOWN') ok(s.speed.reason);
   });
 
+  await check('weather: provider + observation time, or explicit unavailable', async () => {
+    const w = (await call('GET', '/api/city/weather')).data;
+    ok(w.provider);
+    if (w.available) ok(w.observedAt && w.fetchedAt && typeof w.temperatureC === 'number' && w.impact && w.label);
+    else eq(w.message, 'Weather data unavailable');
+    const st = (await call('GET', '/api/city/state')).data;
+    ok(st.weather && 'available' in st.weather, 'state carries weather');
+  });
+  await check('weather what-if scenario applies capacity factor', async () => {
+    const r = await call('POST', '/api/city/simulate', { body: { scenario: { type: 'weather', params: { capacityFactor: 0.85 } } }, as: op });
+    if (r.status === 409) return; // no observed roads yet
+    eq(r.status, 200);
+    ok(r.data.result.summary.meanVC >= r.data.baseline.summary.meanVC);
+  });
+
   await check('satellite analyze: role-gated, validated; hotspots list is labelled', async () => {
     eq((await call('POST', '/api/city/satellite/analyze', { body: {} })).status, 401, 'anonymous');
     eq((await call('POST', '/api/city/satellite/analyze', { body: {}, as: viewer })).status, 403, 'viewer');

@@ -22,6 +22,7 @@ const infrastructureHealth = require('./agents/infrastructure_health_agent');
 const incidentDetection = require('./agents/incident_detection_agent');
 const policyCompliance = require('./agents/policy_compliance_agent');
 const llmAgent = require('./agents/llm_agent');
+const weatherAgent = require('./agents/weather_agent');
 
 const OPERATIONAL_AGENTS = [
   trafficControl,
@@ -31,6 +32,7 @@ const OPERATIONAL_AGENTS = [
   cctvMonitoring,
   infrastructureHealth,
   incidentDetection,
+  weatherAgent,
 ];
 
 const AGENT_IDS = [
@@ -41,6 +43,7 @@ const AGENT_IDS = [
   cctvMonitoring.AGENT_ID,
   infrastructureHealth.AGENT_ID,
   incidentDetection.AGENT_ID,
+  weatherAgent.AGENT_ID,
   policyCompliance.AGENT_ID,
   llmAgent.AGENT_ID,
 ];
@@ -299,6 +302,7 @@ function countAgents(agentResults) {
     cctv_monitoring: 0,
     infrastructure_health: 0,
     incident_detection: 0,
+    weather: 0,
     policy_compliance: 0,
     llm_agent: 0,
   };

@@ -52,6 +52,10 @@ const ACTIONS = {
     { action: 'verify_slowdown', text: 'Verify the slowdown on CCTV and check for a blockage downstream' },
     { action: 'route_advisory', text: 'Advise alternate routes while vehicles are moving below half of free-flow speed' },
   ],
+  adverse_weather: [
+    { action: 'weather_advisory', text: 'Issue a weather advisory (reduced speed, longer headways) for affected roads' },
+    { action: 'extend_clearance', text: 'Consider longer all-red / clearance intervals while visibility or grip is reduced (recommendation)' },
+  ],
   unexplained_high_density: [
     { action: 'verify_on_cctv', text: 'Verify conditions on CCTV — high density without an identified cause' },
   ],
@@ -149,6 +153,12 @@ class RootCauseEngine {
         causes.push({ cause: 'emergency_operation', score: 0.35, evidence: [ev('Emergency corridor on this road', `${c.corridorId} (${c.state})`, c.corridorId)] });
       }
     });
+
+    // 9. adverse weather (model-based current conditions; contributing factor, never invented)
+    const w = this.weather ? this.weather() : null;
+    if (w && w.available && w.impact && w.impact.adverse) {
+      causes.push({ cause: 'adverse_weather', score: Math.min(0.45, 0.2 + (1 - w.impact.capacityFactor) * 1.5), evidence: [ev('Weather', `${w.impact.reasons.join(', ')} → capacity × ${w.impact.capacityFactor} (${w.provider}, ${w.observedAt}; estimate)`)] });
+    }
 
     const significant = seg.score >= SIGNIFICANT_SCORE;
     causes.sort((a, b) => b.score - a.score);

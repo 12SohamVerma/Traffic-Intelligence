@@ -17,6 +17,7 @@ const { Perception } = require('./perception');
 const { CalibrationStore } = require('./lane_calibration');
 const { estimateCameraSpeed } = require('./speed_estimator');
 const { ForecastingService } = require('./forecasting');
+const { WeatherService } = require('./weather');
 const axios = require('axios');
 const { KnowledgeBase } = require('./knowledge');
 const path = require('path');
@@ -45,6 +46,7 @@ class CityBrain {
     this.lastFrame = new Map(); // cameraId -> { framePath, rtspUrl, frameRef, timestamp, provenance }
 
     this.pipeline = new CongestionPipeline();
+    this.weather = new WeatherService();
     this.perception = new Perception({ db });
     this.calibrations = new CalibrationStore({ db });
     const root = path.join(__dirname, '..', '..');
@@ -78,6 +80,9 @@ class CityBrain {
     this.events.onChange((e) => this.io && this.io.emit('city_event', e));
 
     this.world.setRegistry(registry);
+    this.world.setWeatherSource(() => this.weather.get());
+    this.rootCause.weather = () => this.weather.get();
+    this.simulation.weather = () => this.weather.get();
     this.observer = new Observer({
       registry,
       pythonBase,
@@ -107,6 +112,16 @@ class CityBrain {
     this.forecasting.train().then((s) => console.log('[forecast] trained:', Object.values(s.horizons).map((h) => `+${h.horizonMin}m ${h.served}`).join(', '))).catch((e) => console.warn('[forecast] training failed:', e.message));
     setInterval(() => this.forecasting.train().catch(() => {}), Number(process.env.FORECAST_RETRAIN_MS) || 30 * 60 * 1000);
     setInterval(() => this._loadReferenceData(), 6 * 3600 * 1000);
+    this._initWeather();
+  }
+
+  _initWeather() {
+    const cams = this.cameras.filter((c) => c.enabled !== false && Number.isFinite(c.lat) && Number.isFinite(c.lng));
+    if (!cams.length) return;
+    this.weather.setLocation(cams.reduce((s, c) => s + c.lat, 0) / cams.length, cams.reduce((s, c) => s + c.lng, 0) / cams.length);
+    const tick = () => this.weather.refresh().then((w) => { if (this.io) this.io.emit('weather', w); }).catch(() => {});
+    tick();
+    this.weatherTimer = setInterval(tick, this.weather.ttlMs);
   }
 
   async _loadReferenceData() {

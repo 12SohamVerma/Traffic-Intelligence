@@ -25,7 +25,7 @@ const HCM_INCIDENT = {
   4: [0.58, 0.25, 0.13],
   5: [0.65, 0.40, 0.20],
 };
-const SCENARIOS = ['close_road', 'incident', 'surge', 'signal_strategy', 'diversion', 'ambulance'];
+const SCENARIOS = ['close_road', 'incident', 'surge', 'signal_strategy', 'diversion', 'ambulance', 'weather'];
 
 function round(x, d = 2) { const k = 10 ** d; return Math.round(x * k) / k; }
 
@@ -191,6 +191,21 @@ class SimulationEngine {
         from.demand -= moved;
         to.demand += moved;
         notes.push(`${Math.round(share * 100)}% of demand (${round(moved, 1)} PCU) diverted from ${from.road} to ${to.road}.`);
+        break;
+      }
+      case 'weather': {
+        // explicit factor (what-if) or the current provider-derived estimate
+        let f = Number(p.capacityFactor);
+        let src = 'operator-supplied capacity factor';
+        if (!Number.isFinite(f)) {
+          const w = this.weather ? this.weather() : null;
+          if (!w || !w.available || !w.impact) throw Object.assign(new Error('Weather data unavailable — supply params.capacityFactor for a what-if'), { statusCode: 409 });
+          f = w.impact.capacityFactor;
+          src = `current weather (${w.provider}, ${w.observedAt}): ${w.impact.reasons.join(', ') || 'no adverse conditions'}`;
+        }
+        f = Math.max(0.5, Math.min(1, f));
+        links.forEach((l) => { l.capacity *= f; });
+        notes.push(`All observed roads: capacity × ${f} from ${src} (approximate HCM weather adjustment).`);
         break;
       }
       default: break;

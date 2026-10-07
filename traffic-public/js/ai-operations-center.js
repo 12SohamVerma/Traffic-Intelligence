@@ -14,7 +14,7 @@
   var coordinatorHasDecision = false;
   var AGENT_GRAPH_ID = {
     traffic_control: 'traffic', emergency_response: 'emergency', routing: 'routing', congestion_prediction: 'prediction',
-    cctv_monitoring: 'cctv', infrastructure_health: 'infrastructure', incident_detection: 'incident', policy_compliance: 'policy', llm_agent: 'llm',
+    cctv_monitoring: 'cctv', infrastructure_health: 'infrastructure', incident_detection: 'incident', weather: 'weather', policy_compliance: 'policy', llm_agent: 'llm',
   };
 
   /* ── Agent Graph state ── */
@@ -72,6 +72,7 @@
       { id: 'cctv',           name: 'CCTV' },
       { id: 'infrastructure', name: 'Infras.' },
       { id: 'incident',       name: 'Incident' },
+      { id: 'weather',        name: 'Weather' },
       { id: 'policy',         name: 'Policy' },
       { id: 'llm',            name: 'LLM' }
     ];

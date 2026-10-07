@@ -20,6 +20,7 @@
     pedestrian_activity: 'Pedestrian activity',
     emergency_operation: 'Active emergency corridor',
     vehicle_slowdown: 'Tracked vehicle slowdown',
+    adverse_weather: 'Adverse weather (capacity estimate)',
     unexplained_high_density: 'High density — cause not identified',
     emergency_vehicle: 'Emergency vehicle request',
   };

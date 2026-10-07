@@ -377,6 +377,9 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
     }
   });
 
+  // ----- weather -----
+  app.get('/api/city/weather', (req, res) => send(res, async () => brain.weather.get()));
+
   // ----- satellite geospatial intelligence -----
   const bigJson = express.json({ limit: '20mb' });
   app.post('/api/city/satellite/analyze', requireRole(OPERATOR), bigJson, (req, res) => send(res, async () => {

@@ -738,6 +738,7 @@ function getAgentInput() {
     congestion: city.congestion,
     cameras: cameraRegistry.list({}),
     feedHealth: brain.feedHealth(),
+    weather: brain.weather.get(),
     systemHealth: {
       nodeApi: true,
       flaskReachable: aiBridgeAvailable(),
