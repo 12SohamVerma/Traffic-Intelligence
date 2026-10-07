@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Camera Setup — Traffic Intelligence</title>
+  <link rel="stylesheet" href="/public/css/theme.css">
+  <link rel="stylesheet" href="/public/css/layout.css">
+  <link rel="stylesheet" href="/public/css/city-brain.css">
+  <style>
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); }
+    .cs { display: grid; grid-template-columns: 340px 1fr; gap: 0.9rem; padding: 0.9rem; height: calc(100vh - var(--nav-height) - 1.8rem); }
+    .cs-col { padding: 0.8rem; overflow-y: auto; }
+    .cs-cam { display: grid; grid-template-columns: 1fr auto; gap: 0.2rem; padding: 0.5rem; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+    .cs-cam:hover, .cs-cam:focus { background: var(--primary-light); outline: none; }
+    .cs-cam.is-sel { border-color: var(--primary); }
+    .cs-status { font: 700 0.6rem var(--font-mono); letter-spacing: 0.08em; }
+    .cs-status--LIVE { color: var(--success); } .cs-status--REPLAY { color: var(--accent-cyan); }
+    .cs-status--OFFLINE { color: var(--danger); } .cs-status--UNKNOWN { color: var(--text-muted); }
+    .cs-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin-top: 0.6rem; }
+    .cs-form label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.66rem; color: var(--text-secondary); }
+    .cs-form input, .cs-form select, .cs-tools select, .cs-tools input { background: rgba(15,23,42,.85); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.35rem; font: 500 0.74rem var(--font-sans); }
+    .cs-form .wide { grid-column: 1 / -1; }
+    .cs-canvas-wrap { position: relative; width: min(100%, 640px); aspect-ratio: 1; background: #05080d; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+    .cs-canvas-wrap img, .cs-canvas-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .cs-canvas-wrap canvas { cursor: crosshair; }
+    .cs-tools { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.6rem 0; }
+    .cs-grid { display: grid; grid-template-columns: minmax(0, 640px) 1fr; gap: 0.9rem; }
+    table.cs-gp { font-size: 0.7rem; border-collapse: collapse; width: 100%; }
+    table.cs-gp td, table.cs-gp th { padding: 0.2rem; border-bottom: 1px solid var(--border-light); text-align: left; }
+    table.cs-gp input { width: 5rem; }
+    @media (max-width: 1000px) { .cs, .cs-grid { grid-template-columns: 1fr; height: auto; } }
+  </style>
+</head>
+<body>
+  <div id="tmsNavRoot"></div>
+  <main class="cs">
+    <section class="cs-col cb-hud" aria-label="Camera registry">
+      <div class="cb-hud__title">Camera registry <span id="csRole" class="cb-note"></span></div>
+      <div id="csList" role="listbox" aria-label="Cameras"></div>
+      <div class="cb-hud__title" style="margin-top:0.9rem">Onboard / edit camera</div>
+      <form id="csForm" class="cs-form" autocomplete="off">
+        <label>ID<input name="id" required pattern="[a-z0-9_-]{1,32}"></label>
+        <label>Name<input name="name"></label>
+        <label>Latitude<input name="lat" type="number" step="any" required></label>
+        <label>Longitude<input name="lng" type="number" step="any" required></label>
+        <label>Source type<select name="sourceType"><option>REPLAY</option><option>LIVE_RTSP</option><option>IMAGE</option><option>VIDEO</option></select></label>
+        <label>Model<select name="model"><option>CCTVLAST.pt</option><option>CCTVOB.pt</option></select></label>
+        <label class="wide">Stream URL / media file<input name="streamUrl" placeholder="rtsp://… · http(s)://snapshot · file in MEDIA_DIR"></label>
+        <label class="wide"><span><input type="checkbox" name="enabled" checked> Enabled</span></label>
+        <div class="cb-row wide">
+          <button type="submit" class="cb-btn cb-btn--primary">Save camera</button>
+          <button type="button" class="cb-btn" id="csTest">Test connection</button>
+          <button type="button" class="cb-btn cb-btn--warn" id="csRemove">Disable / remove</button>
+        </div>
+        <div id="csMsg" class="cb-note wide" role="status"></div>
+      </form>
+    </section>
+
+    <section class="cs-col cb-hud" aria-label="Lane calibration">
+      <div class="cb-hud__title">Lane calibration <span id="csCalStatus"></span></div>
+      <div class="cs-grid">
+        <div>
+          <div class="cs-canvas-wrap"><img id="csFrame" alt="Last observed frame"><canvas id="csCanvas" width="640" height="640" aria-label="Calibration canvas"></canvas></div>
+          <div class="cs-tools">
+            <select id="csMode" aria-label="Tool"><option value="lane">Draw lane polygon</option><option value="ground">Place ground points (4)</option></select>
+            <input id="csLaneId" placeholder="Lane ID" value="L1" size="6" aria-label="Lane ID">
+            <select id="csDir" aria-label="Direction"><option>N</option><option>S</option><option>E</option><option>W</option><option>NE</option><option>NW</option><option>SE</option><option>SW</option><option>IN</option><option>OUT</option></select>
+            <button type="button" class="cb-btn" id="csFinish">Finish lane</button>
+            <button type="button" class="cb-btn" id="csUndo">Undo point</button>
+            <button type="button" class="cb-btn" id="csClear">Clear</button>
+          </div>
+          <div class="cb-note">Cyan dots: where the detector actually found vehicles at this camera (guide). The lane model is a vehicle detector — lanes are drawn by the operator.</div>
+        </div>
+        <div>
+          <div class="cc-label cb-hud__title">Lanes</div>
+          <div id="csLanes" class="cb-note">No lanes drawn</div>
+          <div class="cb-hud__title" style="margin-top:0.8rem">Ground plane (for speed)</div>
+          <div class="cb-note">Click 4 points on the road surface, then enter their real positions in metres (e.g. from lane width and a measured distance). Without this, speed stays UNKNOWN.</div>
+          <table class="cs-gp" id="csGp"><thead><tr><th>#</th><th>image x,y</th><th>east m</th><th>north m</th></tr></thead><tbody></tbody></table>
+          <div class="cb-row" style="margin-top:0.6rem">
+            <button type="button" class="cb-btn cb-btn--primary" id="csSaveCal">Save calibration</button>
+            <button type="button" class="cb-btn cb-btn--warn" id="csDelCal">Delete calibration</button>
+          </div>
+          <div id="csCalMsg" class="cb-note" role="status"></div>
+          <div class="cb-hud__title" style="margin-top:0.8rem">Speed</div>
+          <div id="csSpeed" class="cb-note">—</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/public/js/api-client.js"></script>
+  <script src="/public/js/auth.js"></script>
+  <script src="/public/js/nav.js"></script>
+  <script src="/public/js/why-panel.js"></script>
+  <script src="/public/js/camera-setup.js"></script>
+  <script>
+    TMSNav.mountNav('#tmsNavRoot', { activeId: 'camera-setup' });
+    TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
+    TMSCameraSetup.init();
+  </script>
+</body>
+</html>

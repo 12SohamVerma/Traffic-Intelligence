@@ -231,6 +231,44 @@ const ok = (c, msg) => { if (!c) throw new Error(msg || 'condition false'); };
   });
   await check('camera annotated frame', async () => eq((await call('GET', '/api/city/cameras/cam1/frame.jpg', { raw: true })).status, 200));
 
+  // ---------- Stage 13: camera onboarding, calibration, speed ----------
+  await check('camera registry: statuses, no stream URLs for viewers', async () => {
+    const d = (await call('GET', '/api/city/cameras', { as: viewer })).data;
+    ok(d.cameras.length >= 1);
+    d.cameras.forEach((c) => { ok(['LIVE', 'REPLAY', 'OFFLINE', 'UNKNOWN'].includes(c.status), c.status); eq(c.streamUrl, undefined, 'viewer stream url'); });
+  });
+  await check('viewer cannot configure cameras', async () => eq((await call('POST', '/api/city/cameras', { body: { id: 'itest-x', lat: 28.6, lng: 77.2, sourceType: 'REPLAY' }, as: viewer })).status, 403));
+  await check('RTSP unavailable → OFFLINE, credentials masked', async () => {
+    const r = await call('POST', '/api/city/cameras', { body: { id: 'itest-rtsp', name: 'itest', lat: 28.61, lng: 77.2, sourceType: 'LIVE_RTSP', streamUrl: 'rtsp://u:p@127.0.0.1:9/none' }, as: admin });
+    eq(r.status, 200); ok(!JSON.stringify(r.data).includes('u:p@'));
+    const t = (await call('POST', '/api/city/cameras/itest-rtsp/test', { as: admin })).data;
+    eq(t.ok, false); eq(t.status, 'OFFLINE');
+    eq((await call('DELETE', '/api/city/cameras/itest-rtsp', { as: admin })).status, 200);
+  });
+  await check('invalid camera config rejected (path traversal / scheme)', async () => {
+    eq((await call('POST', '/api/city/cameras', { body: { id: 'itest-v', lat: 28.6, lng: 77.2, sourceType: 'VIDEO', streamUrl: '../../etc/passwd' }, as: admin })).status, 400);
+    eq((await call('POST', '/api/city/cameras', { body: { id: 'itest-v', lat: 28.6, lng: 77.2, sourceType: 'LIVE_RTSP', streamUrl: 'file:///etc/passwd' }, as: admin })).status, 400);
+  });
+  await check('lane calibration save/version/validate + speed UNKNOWN on replay', async () => {
+    eq((await call('POST', '/api/city/cameras', { body: { id: 'itest-cal', name: 'itest cal', lat: 28.62, lng: 77.21, sourceType: 'REPLAY' }, as: admin })).status, 200);
+    eq((await call('PUT', '/api/city/cameras/itest-cal/calibration', { body: { lanes: [{ laneId: 'X', direction: 'N', polygon: [[0, 0], [0, 0], [0, 0]] }] }, as: admin })).status, 400);
+    const c = (await call('PUT', '/api/city/cameras/itest-cal/calibration', { body: {
+      lanes: [{ laneId: 'NB1', direction: 'N', polygon: [[0, 0.3], [0.5, 0.3], [0.5, 1], [0, 1]] }],
+      groundPlane: { imagePoints: [[0, 1], [1, 1], [1, 0.3], [0, 0.3]], worldPoints: [[0, 0], [10, 0], [10, 50], [0, 50]] } }, as: admin })).data;
+    eq(c.calibration.version, 1); eq(c.calibration.metric, true);
+    eq((await call('PUT', '/api/city/cameras/itest-cal/calibration', { body: { lanes: [{ laneId: 'L1', direction: 'N', polygon: [[0, 0], [1, 0], [1, 1]] }] }, as: viewer })).status, 403);
+    const sp = (await call('GET', '/api/city/cameras/cam1/speed')).data;
+    ok(sp.estimatedSpeedKmh === null || sp.status === 'ESTIMATED');
+    if (sp.sourceType === 'REPLAY') eq(sp.estimatedSpeedKmh, null, 'replay speed must be unknown');
+    eq((await call('DELETE', '/api/city/cameras/itest-cal/calibration', { as: admin })).status, 200);
+    eq((await call('DELETE', '/api/city/cameras/itest-cal', { as: admin })).status, 200);
+  });
+  await check('segment exposes speed object (UNKNOWN with reason when not measurable)', async () => {
+    const s = (await call('GET', '/api/city/congestion/cam1')).data;
+    ok(s.speed && 'estimatedSpeed' in s.speed && s.speed.status);
+    if (s.speed.status === 'UNKNOWN') ok(s.speed.reason);
+  });
+
   console.log(`\n${pass} passed, ${fail} failed${fail ? ': ' + failures.join('; ') : ''}`);
   process.exitCode = fail ? 1 : 0;
 })();

@@ -13,6 +13,7 @@ const { runLangChainWorkflow, runRlSignal, runLlmPython, isAvailable: advancedAi
 const monitoring = require('./monitoring');
 const axios = require('axios');
 const { CityBrain } = require('./city/city_brain');
+const { CameraRegistry } = require('./city/camera_registry');
 const { registerCityRoutes } = require('./city/routes');
 const metrics = require('./metrics');
 
@@ -370,12 +371,21 @@ CAMERAS.forEach((c) => {
   if (env) CAMERA_RTSP_URLS[c.id] = env;
 });
 
+// ----- Camera registry (Stage 13): onboarding, health, LIVE only when a stream is actually read -----
+const REPLAY_DIR = process.env.CITY_REPLAY_DIR || process.env.CCTV_DIR || path.join(__dirname, '..', 'CCTV', 'valid', 'images');
+const cameraRegistry = new CameraRegistry({
+  db: { dbRun, dbQuery },
+  defaults: CAMERAS,
+  replayDir: REPLAY_DIR,
+  mediaDir: process.env.MEDIA_DIR || path.join(__dirname, '..', 'media'),
+  env: process.env,
+});
+
 // ----- City Brain (Phase 11): real observation → fusion → prediction → explanation pipeline -----
 const brain = new CityBrain({
-  cameras: CAMERAS,
+  registry: cameraRegistry,
   pythonBase: PYTHON_AI_BASE,
-  replayDir: process.env.CITY_REPLAY_DIR || process.env.CCTV_DIR || path.join(__dirname, '..', 'CCTV', 'valid', 'images'),
-  rtspUrls: CAMERA_RTSP_URLS,
+  replayDir: REPLAY_DIR,
   db: { dbRun, dbQuery },
   io,
   audit: (user, action, resource) => {
@@ -424,7 +434,8 @@ const recentLocations = new Map();
 
 // REST: list cameras
 app.get('/api/cameras', (req, res) => {
-  res.json({ cameras: CAMERAS });
+  const s = getSession(req);
+  res.json({ cameras: cameraRegistry.list({ role: s && s.role }).filter((c) => c.enabled) });
 });
 
 // REST: submit GPS location (high accuracy)
@@ -722,7 +733,7 @@ function getAgentInput() {
     lanes: city.lanes,
     priorityVehicles: city.priorityVehicles,
     congestion: city.congestion,
-    cameras: CAMERAS,
+    cameras: cameraRegistry.list({}),
     feedHealth: brain.feedHealth(),
     systemHealth: {
       nodeApi: true,
@@ -1103,7 +1114,7 @@ registerCityRoutes(app, brain, { requireAuth, requireRole, getSession, getMultiA
 
 // Socket.io: real-time animal crossing + combined AI frame
 io.on('connection', (socket) => {
-  socket.emit('cameras', CAMERAS);
+  socket.emit('cameras', cameraRegistry.list({}).filter((c) => c.enabled));
   socket.emit('combined_frame', getCombinedFrame());
 
   socket.on('location', (data) => {

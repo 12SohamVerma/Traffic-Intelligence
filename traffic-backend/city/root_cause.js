@@ -162,7 +162,8 @@ class RootCauseEngine {
     const caveats = [];
     if (seg.provenance === 'replay') caveats.push('Observation is YOLO on recorded dataset frames (replay), not a live camera.');
     if (seg.stale) caveats.push('Observation is older than 5 minutes.');
-    if (seg.confidence < 0.4) caveats.push('Low measurement confidence.');
+    if (seg.confidence == null) caveats.push('No detections in the latest frame — measurement confidence unknown.');
+    else if (seg.confidence < 0.4) caveats.push('Low measurement confidence.');
 
     const result = {
       ...base,
@@ -172,7 +173,7 @@ class RootCauseEngine {
       primaryCause: primary ? { cause: primary.cause, score: Math.round(primary.score * 100) / 100, evidence: primary.evidence } : null,
       contributingCauses: contributing.map((c) => ({ cause: c.cause, score: Math.round(c.score * 100) / 100, evidence: c.evidence })),
       evidence: observedEvidence,
-      confidence: primary ? Math.round(primary.score * seg.confidence * 100) / 100 : seg.confidence,
+      confidence: seg.confidence == null ? null : primary ? Math.round(primary.score * seg.confidence * 100) / 100 : seg.confidence,
       affectedEntities: [road.id, `int-${cameraId}`, `${cameraId}`, ...seg.laneOccupancy.map((l) => `${cameraId}-${l.id}`)],
       predictedImpact: {
         currentDelaySecPer300m: Math.round(nowDelay),

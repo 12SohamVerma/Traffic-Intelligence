@@ -42,7 +42,9 @@ function proposal(fields) {
     recommendation: fields.recommendation || fields.action || 'Monitor conditions',
     reasoning: fields.reasoning || '',
     reason: fields.reasoning || fields.reason || '',
-    confidence: clampConfidence(fields.confidence != null ? fields.confidence : 0.65),
+    confidence: clampConfidence(fields.confidence != null ? fields.confidence : 0.5),
+    // measured: from an observation/model output · agent: agent-stated · heuristic-default: no measurement available
+    confidenceBasis: fields.confidence == null ? 'heuristic-default' : (fields.confidenceBasis || 'agent'),
     priority: fields.priority || 'medium',
     target: fields.target || null,
     metadata: fields.metadata || {},

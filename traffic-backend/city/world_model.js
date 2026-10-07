@@ -26,6 +26,7 @@ class WorldModel {
   setPlace(cameraId, place) { if (place) this.places[cameraId] = place; }
 
   setRoads(roads) { this.roads = roads || {}; }
+  setRegistry(r) { this.registry = r; }
   setHospitals(h) { this.hospitals = h || { data: [] }; }
   setCorridorSource(fn) { this.corridorsRef = fn; }
 
@@ -136,6 +137,7 @@ class WorldModel {
     if (!cam) return null;
     const feed = this.cameraFeeds[cameraId] || {};
     const seg = this.pipeline.get(cameraId);
+    const reg = this.registry ? this.registry.view(cam, {}) : null;
     return {
       ...cam,
       entityType: 'camera',
@@ -147,6 +149,12 @@ class WorldModel {
         status: !feed.lastFrameAt ? 'no-data' : (Date.now() - Date.parse(feed.lastFrameAt) > 5 * 60 * 1000 ? 'stale' : 'reporting'),
       },
       lastObservation: seg ? { vehicleCount: seg.vehicleCount, score: seg.score, timestamp: seg.timestamp } : null,
+      status: reg ? reg.status : 'UNKNOWN',
+      sourceType: reg ? reg.sourceType : null,
+      model: reg ? reg.model : null,
+      lastSeen: reg ? reg.lastSeen : null,
+      health: reg ? reg.health : null,
+      streamUrl: undefined,
     };
   }
 
@@ -156,7 +164,7 @@ class WorldModel {
     return {
       junctionId: cameraId,
       name: cam.name,
-      zoneCalibration: 'default (uncalibrated)',
+      zoneCalibration: seg ? ((seg.sourceChain.find((x) => x.stage === 'lane-occupancy') || {}).zones || 'default (uncalibrated)') : 'default (uncalibrated)',
       lanes: seg ? seg.laneOccupancy.map((l) => ({
         id: `${cameraId}-${l.id}`,
         laneId: l.id,

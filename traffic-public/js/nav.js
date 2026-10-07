@@ -16,10 +16,12 @@
     { href: '/satellite-prediction.html',   label: 'Satellite AI',         id: 'satellite-prediction',  icon: '🛰️' },
     { href: '/ai-operations-center.html',   label: 'AI Ops Center',        id: 'ai-operations',         icon: '⚡' },
     { href: '/logs-dashboard.html',         label: 'Logs',                 id: 'logs',                  icon: '📋' },
+    { href: '/camera-setup.html',           label: 'Cameras',              id: 'camera-setup',          icon: '⚙' },
   ];
 
   var PATH_MAP = {
     'city-command.html': 'city-command',
+    'camera-setup.html': 'camera-setup',
     'traffic-dashboard.html': 'dashboard',
     'traffic-management.html': 'city-map',
     'index.html': 'public-control',

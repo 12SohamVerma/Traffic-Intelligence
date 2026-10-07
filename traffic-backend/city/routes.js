@@ -245,6 +245,91 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
   app.post('/api/city/corridors/:id/simulate', requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors.resimulate(req.params.id, userOf(req))));
   app.post('/api/city/corridors/:id/escalate', requireRole(OPERATOR), (req, res) => send(res, () => brain.corridors.escalate(req.params.id, userOf(req), (req.body || {}).note)));
 
+  // ----- camera onboarding (Stage 13) -----
+  const ADMIN = ['admin'];
+  app.get('/api/city/cameras', (req, res) => send(res, () => {
+    const role = (getSession(req) || {}).role;
+    return { cameras: brain.registry.list({ role }), sourceTypes: ['REPLAY', 'LIVE_RTSP', 'IMAGE', 'VIDEO'] };
+  }));
+  app.get('/api/city/cameras/:id', (req, res) => send(res, () => {
+    const c = brain.registry.get(req.params.id);
+    if (!c) return null;
+    const role = (getSession(req) || {}).role;
+    const seg = brain.pipeline.get(c.id);
+    return {
+      camera: brain.registry.view(c, { role }),
+      observation: seg || null,
+      place: brain.world.places[c.id] || null,
+      recentEvents: brain.events.list({}).filter((e) => brain.events.members(e.eventId).some((m) => m.entityId === c.id)).slice(0, 10),
+      recentDetections: brain.perception.recent({ cameraId: c.id, limit: 20 }),
+    };
+  }));
+  app.post('/api/city/cameras', requireRole(ADMIN), (req, res) => send(res, async () => {
+    const b = req.body || {};
+    const cam = await brain.registry.upsert({
+      id: b.id, name: b.name, location: b.location, lat: b.lat, lng: b.lng, angle: b.angle,
+      sourceType: b.sourceType, streamUrl: b.streamUrl || null, model: b.model, enabled: b.enabled !== false,
+    }, userOf(req));
+    brain.audit(userOf(req), 'camera_configure', cam.id + ':' + cam.sourceType);
+    return { ok: true, camera: brain.registry.view(cam, { role: 'admin' }) };
+  }));
+  app.delete('/api/city/cameras/:id', requireRole(ADMIN), (req, res) => send(res, async () => {
+    const r = await brain.registry.remove(req.params.id, userOf(req));
+    if (r) brain.audit(userOf(req), 'camera_remove', req.params.id);
+    return r;
+  }));
+  app.get('/api/city/cameras/:id/speed', (req, res) => send(res, () => {
+    const c = brain.registry.get(req.params.id);
+    if (!c) return null;
+    return { cameraId: c.id, sourceType: c.sourceType, ...brain.pipeline.speedOf(c.id) };
+  }));
+
+  // ----- lane calibration (operator workflow) -----
+  app.get('/api/city/cameras/:id/calibration', (req, res) => send(res, () => {
+    if (!brain.registry.get(req.params.id)) return null;
+    const c = brain.calibrations.get(req.params.id);
+    return {
+      cameraId: req.params.id,
+      calibration: c ? brain.calibrations.view(c) : null,
+      status: c ? 'CALIBRATED' : 'UNCALIBRATED',
+      // where vehicles were actually detected (normalized bottom-centres) — a guide for drawing lanes
+      vehiclePositions: brain.pipeline.recentPositions.get(req.params.id) || [],
+      note: c ? null : 'Uncalibrated: default lane zones (image halves) are used and speed cannot be estimated.',
+    };
+  }));
+  app.put('/api/city/cameras/:id/calibration', requireRole(ADMIN), (req, res) => send(res, async () => {
+    const cam = brain.registry.get(req.params.id);
+    if (!cam) return null;
+    const c = await brain.calibrations.save(cam.id, req.body || {}, userOf(req));
+    await brain.registry.upsert({ ...cam, calibrationId: `v${c.version}` }, cam.configuredBy === 'env' ? 'env' : userOf(req)).catch(() => {});
+    brain.audit(userOf(req), 'calibration_save', `${cam.id}:v${c.version}`);
+    return { ok: true, calibration: brain.calibrations.view(c) };
+  }));
+  app.delete('/api/city/cameras/:id/calibration', requireRole(ADMIN), (req, res) => send(res, async () => {
+    await brain.calibrations.remove(req.params.id);
+    brain.audit(userOf(req), 'calibration_remove', req.params.id);
+    return { ok: true };
+  }));
+
+  // One-shot connection test: real read + inference, updates health; never marks LIVE without a frame.
+  app.post('/api/city/cameras/:id/test', requireRole(ADMIN), (req, res) => send(res, async () => {
+    const c = brain.registry.get(req.params.id);
+    if (!c) return null;
+    const t0 = Date.now();
+    try {
+      const src = await brain.observer._source(c);
+      const out = await brain.observer._detect('cctv', src, c.model);
+      brain.registry.noteSuccess(c.id, { latencyMs: Date.now() - t0 });
+      brain.audit(userOf(req), 'camera_test', c.id + ':ok');
+      return { ok: true, status: brain.registry.status(c.id), detections: (out.detections || []).length, latencyMs: Date.now() - t0, frameRef: src.frameRef };
+    } catch (err) {
+      const msg = (err.response && err.response.data && err.response.data.error) || err.message;
+      brain.registry.noteFailure(c.id, msg);
+      brain.audit(userOf(req), 'camera_test', c.id + ':failed');
+      return { ok: false, status: brain.registry.status(c.id), error: msg, latencyMs: Date.now() - t0 };
+    }
+  }));
+
   // ----- per-camera annotated frame (the camera's own last observed frame, cached per frame) -----
   const frameCache = new Map();
   app.get('/api/city/cameras/:id/frame.jpg', async (req, res) => {

@@ -30,6 +30,8 @@ const DEFAULT_LANE_ZONES = [
 
 // FREE / LIGHT / MODERATE / HEAVY / SEVERE; null score → 'unknown' (rendered "No live data available")
 const LEVELS = ['free', 'light', 'moderate', 'heavy', 'severe'];
+const { polygonRectIntersectionArea, polygonArea } = require('./lane_calibration');
+
 function levelLabel(score) {
   if (score == null || !Number.isFinite(Number(score))) return 'unknown';
   if (score < 0.2) return 'free';
@@ -50,6 +52,14 @@ function laneOccupancy(vehicleBoxesNorm, zones) {
     const area = (z.rect[2] - z.rect[0]) * (z.rect[3] - z.rect[1]);
     const covered = vehicleBoxesNorm.reduce((s, b) => s + rectIntersectArea(b, z.rect), 0);
     return { id: z.id, direction: z.direction, occupancy: area ? Math.min(1, covered / area) : null };
+  });
+}
+
+function polygonOccupancy(boxesNorm, lanes) {
+  return lanes.map((l) => {
+    const area = polygonArea(l.polygon);
+    const covered = boxesNorm.reduce((s, b) => s + polygonRectIntersectionArea(l.polygon, b), 0);
+    return { id: l.laneId, direction: l.direction, occupancy: area ? Math.min(1, covered / area) : null, roadId: l.roadId || null };
   });
 }
 
@@ -76,13 +86,15 @@ class CongestionPipeline {
   constructor() {
     this.state = new Map(); // cameraId -> latest computed segment state
     this.history = new Map(); // cameraId -> [{t, pcu, vehicleCount, density, score}]
+    this.recentPositions = new Map(); // cameraId -> recent vehicle bottom-centres (normalized), calibration guide
+    this.speeds = new Map(); // cameraId -> latest speed estimate (multi-frame tracking)
   }
 
   /**
    * @param {object} obs { cameraId, timestamp, provenance, frameRef, model, detections, imageSize, animalDetections }
    * @param {object} road world-model road for this camera ({ name, lanes, highway, osmId } or null)
    */
-  ingest(obs, road) {
+  ingest(obs, road, calibration) {
     const [W, H] = obs.imageSize || [640, 640];
     const dets = (obs.detections || []).filter((d) => (d.confidence ?? 1) >= MIN_DET_CONF);
     const vehicles = dets.filter((d) => VEHICLE_CLASSES.includes(String(d.class_name).toLowerCase()));
@@ -95,6 +107,13 @@ class CongestionPipeline {
     vehicles.forEach((v) => { const c = String(v.class_name).toLowerCase(); byClass[c] = (byClass[c] || 0) + 1; });
     const pcu = vehicles.reduce((s, v) => s + (PCU[String(v.class_name).toLowerCase()] || 1), 0);
     const cap = roadCapacity(road);
+    if (calibration && calibration.lanes && calibration.lanes.length) {
+      cap.lanes = calibration.lanes.length;
+      cap.lanesSource = `calibration v${calibration.version}`;
+      const viewM = calibration.visibleLengthM || VIEW_LENGTH_M;
+      cap.viewLengthM = viewM;
+      cap.capacityPcu = Math.round(cap.lanes * JAM_PCU_PER_KM_LANE * (viewM / 1000) * 10) / 10;
+    }
     // The camera's real field of view is unknown; once enough frames exist, use the observed
     // 95th-percentile PCU as a floor for jam capacity so wide views are not read as permanently jammed.
     const prevPcu = (this.history.get(obs.cameraId) || []).map((h) => h.pcu).filter((x) => x != null).sort((a, b) => a - b);
@@ -109,15 +128,19 @@ class CongestionPipeline {
     const density = Math.min(1.5, pcu / cap.capacityPcu);
 
     const boxesNorm = vehicles.map((v) => [v.bbox[0] / W, v.bbox[1] / H, v.bbox[2] / W, v.bbox[3] / H]);
-    const lanes = laneOccupancy(boxesNorm, DEFAULT_LANE_ZONES);
+    const calibrated = !!(calibration && calibration.lanes && calibration.lanes.length);
+    const lanes = calibrated ? polygonOccupancy(boxesNorm, calibration.lanes) : laneOccupancy(boxesNorm, DEFAULT_LANE_ZONES);
+    const pos = (this.recentPositions.get(obs.cameraId) || []).concat(boxesNorm.map((b) => [Math.round(((b[0] + b[2]) / 2) * 1000) / 1000, Math.round(b[3] * 1000) / 1000]));
+    this.recentPositions.set(obs.cameraId, pos.slice(-600));
     const maxOcc = lanes.reduce((m, l) => Math.max(m, l.occupancy || 0), 0);
     const score = Math.min(1, 0.6 * Math.min(1, density) + 0.4 * maxOcc);
 
-    const meanConf = vehicles.length
-      ? vehicles.reduce((s, v) => s + (v.confidence ?? 0.5), 0) / vehicles.length
-      : 0.6; // empty frame from a working detector is still evidence of low traffic
-    const capFactor = cap.lanesSource.startsWith('osm') ? 1 : 0.8;
-    const baseConfidence = Math.round(meanConf * capFactor * 100) / 100;
+    // Confidence comes from the detector only: mean box confidence (vehicles, else any detection).
+    // No detections at all → null (unknown), never an invented prior.
+    const confSource = vehicles.length ? vehicles : dets;
+    const meanConf = confSource.length ? confSource.reduce((s, v) => s + (v.confidence ?? 0), 0) / confSource.length : null;
+    const capFactor = cap.lanesSource.startsWith('osm') || cap.lanesSource.startsWith('calibration') ? 1 : 0.8;
+    const baseConfidence = meanConf == null ? null : Math.round(meanConf * capFactor * 100) / 100;
 
     const hist = this.history.get(obs.cameraId) || [];
     const t = Date.parse(obs.timestamp) || Date.now();
@@ -158,7 +181,7 @@ class CongestionPipeline {
         ...(obs.animalDetections ? [{ stage: 'animal-scan', model: 'LaneMangement.pt (COCO)', animals: animals.length }] : []),
         { stage: 'pcu', method: 'IRC:106 factors', pcu: Math.round(pcu * 10) / 10 },
         { stage: 'capacity', lanes: cap.lanes, lanesSource: cap.lanesSource, capacityPcu: cap.capacityPcu, viewLengthM: VIEW_LENGTH_M, assumedCapacityPcu: cap.assumedCapacityPcu || null, calibration: cap.calibration || 'lane-based assumption' },
-        { stage: 'lane-occupancy', zones: 'default (uncalibrated)', max: Math.round(maxOcc * 100) / 100 },
+        { stage: 'lane-occupancy', zones: calibrated ? `calibrated v${calibration.version} (${calibration.lanes.length} lanes)` : 'default (uncalibrated)', max: Math.round(maxOcc * 100) / 100 },
         { stage: 'congestion', method: '0.6·density + 0.4·maxLaneOccupancy', score: Math.round(score * 100) / 100 },
       ],
     };
@@ -166,16 +189,30 @@ class CongestionPipeline {
     return seg;
   }
 
+  setSpeed(cameraId, est) { this.speeds.set(cameraId, { ...est, measuredAt: new Date().toISOString() }); }
+
+  speedOf(cameraId, now = Date.now()) {
+    const s = this.speeds.get(cameraId);
+    if (!s) return { estimatedSpeedKmh: null, status: 'UNKNOWN', reason: 'no tracking run yet', speedConfidence: null };
+    if (s.status === 'ESTIMATED' && now - Date.parse(s.measuredAt) > 3 * 60 * 1000) {
+      return { estimatedSpeedKmh: null, status: 'UNKNOWN', reason: 'last estimate older than 3 min', speedConfidence: null, lastEstimate: s };
+    }
+    return s;
+  }
+
   /** Current state with read-time confidence (freshness-adjusted). */
   get(cameraId, now = Date.now()) {
     const s = this.state.get(cameraId);
     if (!s) return null;
     const age = now - Date.parse(s.timestamp);
+    const sp = this.speedOf(cameraId, now);
     return {
       ...s,
+      speedKmh: sp.estimatedSpeedKmh,
+      speed: { estimatedSpeed: sp.estimatedSpeedKmh, unit: 'km/h', speedConfidence: sp.speedConfidence, trackingDuration: sp.trackingDuration ?? null, source: sp.source || null, status: sp.status, reason: sp.reason || null, measuredAt: sp.measuredAt || null },
       ageSec: Math.round(age / 1000),
       stale: age > 5 * 60 * 1000,
-      confidence: Math.round(s.baseConfidence * freshnessFactor(age) * 100) / 100,
+      confidence: s.baseConfidence == null ? null : Math.round(s.baseConfidence * freshnessFactor(age) * 100) / 100,
     };
   }
 

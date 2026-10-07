@@ -50,17 +50,47 @@ def _traffic_level(vehicle_count: int) -> str:
     return "LOW"
 
 
+STREAM_TIMEOUT_MS = int(os.environ.get("STREAM_TIMEOUT_MS", "5000"))
+MEDIA_DIR = os.path.realpath(os.environ.get("MEDIA_DIR", os.path.join(PROJECT_ROOT, "..", "media")))
+
+
+def _allowed_stream_source(url: str):
+    """Only network streams (rtsp/rtsps/http/https) or files inside MEDIA_DIR may be opened."""
+    u = str(url or "").strip()
+    low = u.lower()
+    if low.startswith(("rtsp://", "rtsps://", "http://", "https://")):
+        return u, None
+    real = os.path.realpath(u)
+    if real.startswith(MEDIA_DIR + os.sep) and os.path.isfile(real):
+        return real, None
+    return None, "stream source not allowed (use rtsp/http URL or a file inside MEDIA_DIR)"
+
+
 def _read_frame_from_request():
     """
     Returns a BGR frame (np.ndarray) or (None, error_message).
     """
     rtsp_url = request.args.get("rtsp_url")
     if rtsp_url:
-        cap = cv2.VideoCapture(rtsp_url)
+        src, err = _allowed_stream_source(rtsp_url)
+        if err:
+            return None, err
+        cap = cv2.VideoCapture()
+        # Fail fast on unreachable streams (OpenCV >= 4.5.2 honours these properties).
+        try:
+            cap.open(src, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, STREAM_TIMEOUT_MS, cv2.CAP_PROP_READ_TIMEOUT_MSEC, STREAM_TIMEOUT_MS])
+        except Exception:
+            cap.open(src)
+        pos = request.args.get("video_pos_ms")
+        if pos is not None and os.path.isfile(src):
+            try:
+                cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, float(pos)))
+            except ValueError:
+                pass
         ok, frame = cap.read()
         cap.release()
         if not ok or frame is None:
-            return None, "Unable to read RTSP frame"
+            return None, "Unable to read stream frame"
         return frame, None
 
     if "image" not in request.files:
@@ -80,7 +110,7 @@ def _predict_and_annotate(frame_bgr: np.ndarray, feed_type: str, model_name: str
         model_name = os.path.basename(str(model_name))
         if not model_name.lower().endswith(".pt"):
             model_name = None
-    if feed_type == "satellite" and model_name:
+    if feed_type in ("satellite", "cctv") and model_name:
         model_path = os.path.join(PROJECT_ROOT, "ai_models", model_name)
         if os.path.exists(model_path):
             try:
@@ -136,6 +166,114 @@ def _detections_from_result(result0):
             d["class_name"] = names.get(int(cls[i]), "unknown")
         dets.append(d)
     return dets
+
+
+def _iou(a, b):
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+VEHICLE_NAMES = {"car", "bus", "truck", "motorbike", "motorcycle", "bicycle"}
+
+
+@app.route("/track-clip", methods=["POST"])
+def track_clip():
+    """
+    Multi-frame tracking for speed estimation. Reads `frames` consecutive frames from a stream or
+    video file (one connection), runs the CCTV detector on each, links vehicles across frames by
+    greedy IoU matching and returns per-track bottom-centre positions (normalized) with timestamps.
+    No speed is computed here — metric conversion needs the camera's calibration (Node side).
+    """
+    src, err = _allowed_stream_source(request.args.get("rtsp_url"))
+    if err:
+        return jsonify({"error": err}), 400
+    try:
+        n_frames = max(3, min(40, int(request.args.get("frames", 12))))
+        interval_ms = max(40, min(2000, int(request.args.get("interval_ms", 200))))
+    except ValueError:
+        return jsonify({"error": "frames and interval_ms must be integers"}), 400
+    model = _PLOT_MODELS.get("cctv")
+    if model is None:
+        return jsonify({"error": "cctv model not loaded"}), 500
+
+    cap = cv2.VideoCapture()
+    try:
+        cap.open(src, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, STREAM_TIMEOUT_MS, cv2.CAP_PROP_READ_TIMEOUT_MSEC, STREAM_TIMEOUT_MS])
+    except Exception:
+        cap.open(src)
+    is_file = os.path.isfile(src)
+    if is_file and request.args.get("video_pos_ms"):
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, float(request.args.get("video_pos_ms"))))
+        except ValueError:
+            pass
+    fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+    step = max(1, int(round((interval_ms / 1000.0) * fps))) if is_file and fps > 0 else 1
+
+    import time as _time
+    tracks = {}
+    active = []  # [(track_id, last_box)]
+    next_id = 1
+    frames_read = 0
+    t_start = None
+    for i in range(n_frames):
+        if is_file:
+            for _ in range(step - 1):
+                cap.grab()
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            break
+        t = (cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0) if is_file else _time.monotonic()
+        if t_start is None:
+            t_start = t
+        frames_read += 1
+        h, w = frame.shape[:2]
+        res = model.predict(frame, verbose=False)
+        boxes = []
+        if res and getattr(res[0], "boxes", None) is not None:
+            r0 = res[0]
+            names = getattr(r0, "names", {}) or {}
+            for b, c, k in zip(r0.boxes.xyxy.cpu().numpy(), r0.boxes.conf.cpu().numpy(), r0.boxes.cls.cpu().numpy()):
+                cls = names.get(int(k), "unknown")
+                if cls in VEHICLE_NAMES and float(c) >= 0.3:
+                    boxes.append(([float(b[0]) / w, float(b[1]) / h, float(b[2]) / w, float(b[3]) / h], cls, float(c)))
+        used = set()
+        new_active = []
+        for tid, last in active:
+            best, best_iou = None, 0.3
+            for j, (bx, _, _) in enumerate(boxes):
+                if j in used:
+                    continue
+                v = _iou(last, bx)
+                if v > best_iou:
+                    best, best_iou = j, v
+            if best is not None:
+                used.add(best)
+                bx, cls, conf = boxes[best]
+                tracks[tid]["points"].append({"t": round(t - t_start, 3), "x": round((bx[0] + bx[2]) / 2, 4), "y": round(bx[3], 4), "conf": round(conf, 3)})
+                new_active.append((tid, bx))
+        for j, (bx, cls, conf) in enumerate(boxes):
+            if j in used:
+                continue
+            tracks[next_id] = {"trackId": next_id, "class": cls, "points": [{"t": round(t - t_start, 3), "x": round((bx[0] + bx[2]) / 2, 4), "y": round(bx[3], 4), "conf": round(conf, 3)}]}
+            new_active.append((next_id, bx))
+            next_id += 1
+        active = new_active
+        if not is_file:
+            _time.sleep(interval_ms / 1000.0)
+    cap.release()
+    if frames_read < 2:
+        return jsonify({"error": "could not read enough frames for tracking"}), 400
+    return jsonify({
+        "ok": True,
+        "framesRead": frames_read,
+        "sourceKind": "file" if is_file else "stream",
+        "fps": fps or None,
+        "tracks": [tr for tr in tracks.values() if len(tr["points"]) >= 2],
+    })
 
 
 @app.route("/health", methods=["GET"])

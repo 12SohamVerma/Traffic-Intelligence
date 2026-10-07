@@ -162,6 +162,19 @@ function initTables() {
       provenance TEXT,
       json TEXT
     )`);
+    db.run(`CREATE TABLE IF NOT EXISTS camera_calibrations (
+      camera_id TEXT PRIMARY KEY,
+      version INTEGER,
+      json TEXT,
+      updated_at TEXT,
+      updated_by TEXT
+    )`);
+    db.run(`CREATE TABLE IF NOT EXISTS cameras (
+      camera_id TEXT PRIMARY KEY,
+      json TEXT,
+      updated_at TEXT,
+      updated_by TEXT
+    )`);
     db.run(`CREATE TABLE IF NOT EXISTS emergency_corridors (
       corridor_id TEXT PRIMARY KEY,
       state TEXT,

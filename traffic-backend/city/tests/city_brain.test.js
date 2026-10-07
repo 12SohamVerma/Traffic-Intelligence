@@ -325,5 +325,82 @@ function observe(b, camId, dets, t = Date.now()) {
     assert.strictEqual(run('GET', '/api/health'), '/api/health', 'unrelated routes untouched');
   });
 
+  await test('camera registry: REPLAY default, env RTSP override, LIVE only with a recent frame, OFFLINE + backoff', () => {
+    const { CameraRegistry } = require('../camera_registry');
+    const cams = [{ id: 'cam1', name: 'A', lat: 28.6, lng: 77.2 }, { id: 'cam2', name: 'B', lat: 28.61, lng: 77.21 }];
+    const reg = new CameraRegistry({ defaults: cams, replayDir: '.', env: { RTSP_CAM2: 'rtsp://user:secret@10.0.0.5/stream' } });
+    assert.strictEqual(reg.cameras, cams, 'array normalized in place');
+    assert.strictEqual(reg.get('cam1').sourceType, 'REPLAY');
+    assert.strictEqual(reg.get('cam2').sourceType, 'LIVE_RTSP');
+    assert.strictEqual(reg.status('cam2'), 'UNKNOWN', 'configured is not connected');
+    assert.strictEqual(reg.view(reg.get('cam2'), { role: 'admin' }).streamUrl, 'rtsp://***@10.0.0.5/stream', 'credentials masked');
+    assert.strictEqual(reg.view(reg.get('cam2'), { role: 'viewer' }).streamUrl, undefined, 'viewers never see stream URLs');
+    reg.noteFailure('cam2', 'Unable to read stream frame');
+    assert.strictEqual(reg.status('cam2'), 'OFFLINE');
+    assert.strictEqual(reg.shouldAttempt('cam2'), false, 'backoff active');
+    const first = reg.health.cam2.nextRetryAt - Date.now();
+    reg.noteFailure('cam2', 'again');
+    assert.ok(reg.health.cam2.nextRetryAt - Date.now() > first, 'exponential backoff grows');
+    reg.noteSuccess('cam2', { latencyMs: 120 });
+    assert.strictEqual(reg.status('cam2'), 'LIVE');
+    reg.noteSuccess('cam1');
+    assert.strictEqual(reg.status('cam1'), 'REPLAY', 'replay is never LIVE');
+    assert.strictEqual(reg.status('cam2', Date.now() + 2 * 60 * 1000), 'UNKNOWN', 'LIVE expires without fresh frames');
+  });
+
+  await test('camera registry: validation rejects bad ids, URLs and paths outside MEDIA_DIR', async () => {
+    const { CameraRegistry } = require('../camera_registry');
+    const reg = new CameraRegistry({ defaults: [], replayDir: '.', mediaDir: __dirname });
+    await assert.rejects(() => reg.upsert({ id: 'Bad Id!', lat: 1, lng: 1, sourceType: 'REPLAY' }, 'admin'), /id must match/);
+    await assert.rejects(() => reg.upsert({ id: 'cam9', lat: 1, lng: 1, sourceType: 'LIVE_RTSP', streamUrl: 'file:///etc/passwd' }, 'admin'), /rtsp/);
+    await assert.rejects(() => reg.upsert({ id: 'cam9', lat: 1, lng: 1, sourceType: 'VIDEO', streamUrl: '../../secret.mp4' }, 'admin'), /MEDIA_DIR/);
+    await assert.rejects(() => reg.upsert({ id: 'cam9', lat: 999, lng: 1, sourceType: 'REPLAY' }, 'admin'), /lat\/lng/);
+    const c = await reg.upsert({ id: 'cam9', name: 'New', lat: 28.6, lng: 77.2, sourceType: 'LIVE_RTSP', streamUrl: 'rtsp://cam.local/s' }, 'admin');
+    assert.strictEqual(c.configuredBy, 'admin');
+    assert.strictEqual(reg.cameras.length, 1);
+  });
+
+  await test('lane calibration: homography maps reference points to metres; polygon/box intersection area', () => {
+    const L = require('../lane_calibration');
+    const img = [[0.2, 0.9], [0.8, 0.9], [0.65, 0.4], [0.35, 0.4]];
+    const world = [[0, 0], [7, 0], [7, 40], [0, 40]];
+    const H = L.computeHomography(img, world);
+    img.forEach((p, i) => {
+      const g = L.applyHomography(H, p);
+      assert.ok(Math.abs(g[0] - world[i][0]) < 1e-6 && Math.abs(g[1] - world[i][1]) < 1e-6);
+    });
+    assert.throws(() => L.computeHomography([[0, 0], [0, 0], [1, 1], [2, 2]], world), /degenerate/);
+    const sq = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    assert.strictEqual(L.polygonArea(sq), 1);
+    assert.ok(Math.abs(L.polygonRectIntersectionArea(sq, [0.5, 0.5, 2, 2]) - 0.25) < 1e-9);
+    assert.strictEqual(L.polygonRectIntersectionArea(sq, [2, 2, 3, 3]), 0);
+  });
+
+  await test('lane calibration: validation, versioning, pipeline uses calibrated lanes; empty frame → null confidence', async () => {
+    const { CalibrationStore } = require('../lane_calibration');
+    const store = new CalibrationStore({});
+    await assert.rejects(() => store.save('cam1', { lanes: [{ laneId: 'L1', direction: 'UP', polygon: [[0, 0], [1, 0], [1, 1]] }] }, 'admin'), /direction/);
+    await assert.rejects(() => store.save('cam1', { lanes: [{ laneId: 'L1', direction: 'N', polygon: [[0, 0], [2, 0], [1, 1]] }] }, 'admin'), /normalized/);
+    const lanes = [
+      { laneId: 'NB1', direction: 'N', polygon: [[0.0, 0.3], [0.5, 0.3], [0.5, 1.0], [0.0, 1.0]] },
+      { laneId: 'SB1', direction: 'S', polygon: [[0.5, 0.3], [1.0, 0.3], [1.0, 1.0], [0.5, 1.0]] },
+      { laneId: 'SB2', direction: 'S', polygon: [[0.6, 0.0], [1.0, 0.0], [1.0, 0.3], [0.6, 0.3]] },
+    ];
+    const c1 = await store.save('cam1', { lanes, groundPlane: { imagePoints: [[0, 1], [1, 1], [1, 0.3], [0, 0.3]], worldPoints: [[0, 0], [10, 0], [10, 50], [0, 50]] } }, 'admin');
+    assert.strictEqual(c1.version, 1);
+    assert.strictEqual((await store.save('cam1', { lanes }, 'admin')).version, 2, 'versioned');
+    const c = await store.save('cam1', { lanes, groundPlane: { imagePoints: [[0, 1], [1, 1], [1, 0.3], [0, 0.3]], worldPoints: [[0, 0], [10, 0], [10, 50], [0, 50]] } }, 'admin');
+    assert.ok(store.visibleLengthM(c) >= 50, 'visible length from ground plane');
+    const b = build();
+    const seg = b.pipeline.ingest({ cameraId: 'cam1', timestamp: new Date().toISOString(), provenance: 'replay', detections: [box(0, 320, 300, 600)], imageSize: [640, 640] },
+      { lanes: 2 }, { ...c, visibleLengthM: store.visibleLengthM(c) });
+    assert.deepStrictEqual(seg.laneOccupancy.map((l) => l.id), ['NB1', 'SB1', 'SB2']);
+    assert.ok(seg.laneOccupancy[0].occupancy > 0 && seg.laneOccupancy[2].occupancy === 0);
+    assert.ok(seg.capacity.lanesSource.startsWith('calibration'));
+    assert.strictEqual(seg.capacity.lanes, 3);
+    const empty = b.pipeline.ingest({ cameraId: 'cam2', timestamp: new Date().toISOString(), provenance: 'replay', detections: [], imageSize: [640, 640] }, null);
+    assert.strictEqual(empty.baseConfidence, null, 'no detections → unknown confidence, not a prior');
+  });
+
   console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
 })();

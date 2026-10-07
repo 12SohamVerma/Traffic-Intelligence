@@ -15,7 +15,8 @@ function run(ctx) {
         ? d.recommendation.replace('affected junction', seg.name)
         : d.recommendation || d.decision,
       reasoning: d.detail || d.recommendation || '',
-      confidence: seg && seg.confidence != null ? seg.confidence : d.priority === 'high' ? 0.6 : 0.5,
+      confidence: seg && seg.confidence != null ? seg.confidence : null,
+      confidenceBasis: seg && seg.confidence != null ? 'measured' : undefined,
       priority: d.priority || 'medium',
       target: d.segmentId || null,
       metadata: { trafficLevel: d.trafficLevel },

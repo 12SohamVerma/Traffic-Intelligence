@@ -14,6 +14,9 @@ const { EmergencyCorridorService } = require('./emergency_corridor');
 const { SimulationEngine } = require('./simulation');
 const { Observer } = require('./observer');
 const { Perception } = require('./perception');
+const { CalibrationStore } = require('./lane_calibration');
+const { estimateCameraSpeed } = require('./speed_estimator');
+const axios = require('axios');
 const { KnowledgeBase } = require('./knowledge');
 const path = require('path');
 const { ANIMAL_CLASSES } = require('./congestion_pipeline');
@@ -30,8 +33,10 @@ const SUGGESTION = {
 };
 
 class CityBrain {
-  constructor({ cameras, pythonBase, replayDir, rtspUrls, db, io, audit }) {
-    this.cameras = cameras;
+  constructor({ registry, pythonBase, replayDir, db, io, audit }) {
+    this.registry = registry;
+    this.cameras = registry.cameras;
+    const cameras = this.cameras;
     this.db = db; // { dbRun, dbQuery }
     this.io = io;
     this.audit = audit || (() => {});
@@ -40,6 +45,7 @@ class CityBrain {
 
     this.pipeline = new CongestionPipeline();
     this.perception = new Perception({ db });
+    this.calibrations = new CalibrationStore({ db });
     const root = path.join(__dirname, '..', '..');
     this.knowledge = new KnowledgeBase([
       { dir: process.env.KNOWLEDGE_DIR || path.join(root, 'knowledge'), kind: 'knowledge' },
@@ -62,11 +68,12 @@ class CityBrain {
     this.simulation = new SimulationEngine({ world: this.world, pipeline: this.pipeline, corridors: this.corridors });
     this.events.onChange((e) => this.io && this.io.emit('city_event', e));
 
+    this.world.setRegistry(registry);
     this.observer = new Observer({
-      cameras,
+      registry,
       pythonBase,
       replayDir,
-      rtspUrls,
+      serviceToken: process.env.AI_SERVICE_TOKEN || null,
       intervalMs: Number(process.env.CITY_OBSERVE_INTERVAL_MS) || 5000,
       animalScan: process.env.CITY_ANIMAL_SCAN !== 'off',
       onObservation: (obs) => this.ingestObservation(obs),
@@ -76,10 +83,17 @@ class CityBrain {
 
   // ---------- lifecycle ----------
   async init() {
+    await this.registry.load();
+    await this.calibrations.load();
+    this.registry.onChange((cam) => {
+      if (this.io) this.io.emit('camera_status', cam && cam.id && !cam.removed ? this.registry.view(cam, {}) : cam);
+      if (cam && !cam.removed && !this.world.roads[cam.id]) this._loadReferenceData();
+    });
     await this._restore();
     if (process.env.CITY_OBSERVER !== 'off') this.observer.start();
     this._loadReferenceData();
     setInterval(() => this.events.sweep(), 30000);
+    this.speedTimer = setInterval(() => this._speedTick().catch(() => {}), Number(process.env.SPEED_INTERVAL_MS) || 60000);
     setInterval(() => this._refreshForecasts().catch(() => {}), 30000);
     setInterval(() => this._loadReferenceData(), 6 * 3600 * 1000);
   }
@@ -144,7 +158,8 @@ class CityBrain {
   ingestObservation(obs) {
     const cam = this.cameras.find((c) => c.id === obs.cameraId);
     if (!cam) return null;
-    const seg = this.pipeline.ingest(obs, this.world.roads[obs.cameraId] || null);
+    const cal = this.calibrations.get(obs.cameraId);
+    const seg = this.pipeline.ingest(obs, this.world.roads[obs.cameraId] || null, cal ? { ...cal, visibleLengthM: this.calibrations.visibleLengthM(cal) } : null);
     if (obs.framePath || obs.rtspUrl) {
       this.lastFrame.set(obs.cameraId, { framePath: obs.framePath, rtspUrl: obs.rtspUrl, frameRef: obs.frameRef, timestamp: obs.timestamp, provenance: obs.provenance });
     }
@@ -168,6 +183,51 @@ class CityBrain {
       });
     }
     return seg;
+  }
+
+  /**
+   * Multi-frame tracking → speed for one eligible camera per tick (LIVE_RTSP / VIDEO with a
+   * metric calibration). Everything else gets an explicit UNKNOWN with its reason.
+   */
+  async _speedTick() {
+    if (this._speedBusy) return;
+    this.cameras.forEach((c) => {
+      const cal = this.calibrations.get(c.id);
+      if (c.sourceType === 'REPLAY' || !cal || !cal._H) {
+        this.pipeline.setSpeed(c.id, estimateCameraSpeed({ sourceType: c.sourceType, calibration: cal && cal._H ? cal : null }));
+      }
+    });
+    const eligible = this.cameras.filter((c) => ['LIVE_RTSP', 'VIDEO'].includes(c.sourceType) && c.enabled &&
+      ['LIVE', 'REPLAY'].includes(this.registry.status(c.id)) && (this.calibrations.get(c.id) || {})._H);
+    if (!eligible.length) return;
+    this._speedCursor = ((this._speedCursor || 0) + 1) % eligible.length;
+    const cam = eligible[this._speedCursor];
+    this._speedBusy = true;
+    try {
+      const q = new URLSearchParams({ rtsp_url: cam.sourceType === 'VIDEO' ? this.registry.resolveMedia(cam.streamUrl) : cam.streamUrl, frames: '12', interval_ms: '200' });
+      if (cam.sourceType === 'VIDEO') q.set('video_pos_ms', String(this.observer.videoPos[cam.id] || 0));
+      const headers = process.env.AI_SERVICE_TOKEN ? { 'X-Service-Token': process.env.AI_SERVICE_TOKEN } : {};
+      const r = await axios.post(`${this.observer.pythonBase}/track-clip?${q}`, {}, { timeout: 120000, headers });
+      const cal = this.calibrations.get(cam.id);
+      const est = estimateCameraSpeed({
+        sourceType: cam.sourceType, tracks: r.data.tracks, calibration: cal,
+        toGround: (pt) => this.calibrations.toGround(cal, pt), framesRead: r.data.framesRead,
+        source: `${cam.sourceType === 'VIDEO' ? 'video' : 'live'}:${cam.id} (${r.data.framesRead} frames)`,
+      });
+      this.pipeline.setSpeed(cam.id, est);
+      if (est.status === 'ESTIMATED' && est.estimatedSpeedKmh < 10 && est.tracksUsed >= 2) {
+        this.events.ingest({
+          type: 'speed_drop', source: 'cctv', entityId: cam.id + ':tracking', latitude: cam.lat, longitude: cam.lng,
+          confidence: est.speedConfidence, severity: 'medium', provenance: this.registry.provenanceOf(cam.id),
+          evidence: [{ label: 'Tracked speed', value: `${est.estimatedSpeedKmh} km/h median over ${est.tracksUsed} vehicles` }],
+          description: `Vehicles slowed to ${est.estimatedSpeedKmh} km/h at ${cam.name}`,
+        });
+      }
+    } catch (err) {
+      this.pipeline.setSpeed(cam.id, { estimatedSpeedKmh: null, status: 'UNKNOWN', reason: 'tracking failed: ' + ((err.response && err.response.data && err.response.data.error) || err.message), speedConfidence: null });
+    } finally {
+      this._speedBusy = false;
+    }
   }
 
   /** Detections from other entry points (operator upload, RTSP poll). */
@@ -325,7 +385,8 @@ class CityBrain {
       }
     });
     const dataState = this.world.dataState(segs.length, this.cameras.length);
-    const meanConf = segs.length ? segs.reduce((s, x) => s + x.seg.confidence, 0) / segs.length : 0;
+    const confs = segs.map((x) => x.seg.confidence).filter((c) => c != null);
+    const meanConf = confs.length ? confs.reduce((s, c) => s + c, 0) / confs.length : 0;
     const reliability = !segs.length ? 'none' : dataState.coverage >= 0.8 && meanConf >= 0.6 ? 'high' : dataState.coverage >= 0.5 && meanConf >= 0.4 ? 'medium' : 'low';
     const allLanes = lanes.flatMap((j) => j.lanes);
     return {
