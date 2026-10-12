@@ -42,18 +42,44 @@
     }).join('');
   }
 
+  var lastLogs = [];
+
+  function timeOf(ts) {
+    var d = new Date(ts);
+    if (isNaN(d)) return esc(ts);
+    return d.toLocaleTimeString([], { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+  }
+
+  function line(time, level, source, message) {
+    var lv = String(level || 'info').toLowerCase();
+    return '<div class="lg-line"><span class="lg-t">' + time + '</span><span class="lg-lv lg-lv--' + esc(lv) + '">' + esc(lv) + '</span>' +
+      '<span class="lg-src" title="' + esc(source) + '">' + esc(source) + '</span><span>' + esc(message) + '</span></div>';
+  }
+
+  // Terminal-style stream with client-side search / severity / source filters
   function renderLogs(logs) {
     var el = document.getElementById('logsStream');
     if (!el) return;
-    if (!logs || !logs.length) {
-      el.innerHTML = '<div class="tms-empty-state">No live data available</div>';
-      return;
+    if (logs) lastLogs = logs;
+    var src = document.getElementById('lgSource');
+    if (src) {
+      var sources = Array.from(new Set(lastLogs.map(function (l) { return l.source; }).filter(Boolean))).sort();
+      var cur = src.value;
+      src.innerHTML = '<option value="">All sources</option>' + sources.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('');
+      src.value = sources.indexOf(cur) >= 0 ? cur : '';
     }
-    el.innerHTML = logs.map(function (l) {
-      return '<div class="tms-ma-trace"><div class="tms-ma-trace-row"><span>' + esc(l.level) + ' · ' + esc(l.source) + '</span>' +
-        '<span class="tms-mono">' + esc(l.timestamp) + '</span></div>' +
-        '<div>' + esc(l.message) + '</div></div>';
-    }).join('');
+    var q = ((document.getElementById('lgSearch') || {}).value || '').toLowerCase();
+    var lv = (document.getElementById('lgLevel') || {}).value || '';
+    var sv = (src || {}).value || '';
+    var shown = lastLogs.filter(function (l) {
+      return (!lv || String(l.level).toLowerCase().indexOf(lv) === 0) && (!sv || l.source === sv) &&
+        (!q || String(l.message).toLowerCase().indexOf(q) >= 0 || String(l.source).toLowerCase().indexOf(q) >= 0);
+    });
+    var count = document.getElementById('lgCount');
+    if (count) count.textContent = shown.length + ' / ' + lastLogs.length + ' entries';
+    if (!lastLogs.length) { el.innerHTML = '<div class="tms-empty-state">No live data available</div>'; return; }
+    el.innerHTML = shown.length ? shown.map(function (l) { return line(timeOf(l.timestamp), l.level, l.source, l.message); }).join('')
+      : '<div class="tms-empty-state">No entries match the filters</div>';
   }
 
   function renderErrors(errors) {
@@ -63,10 +89,7 @@
       el.innerHTML = '<div class="tms-empty-state">No errors recorded</div>';
       return;
     }
-    el.innerHTML = errors.map(function (e) {
-      return '<div class="tms-ma-trace"><div class="tms-ma-trace-rec" style="color:var(--danger);">' + esc(e.message) + '</div>' +
-        '<div class="tms-ma-trace-time tms-mono">' + esc(e.source) + ' · ' + esc(e.timestamp) + '</div></div>';
-    }).join('');
+    el.innerHTML = errors.map(function (e) { return line(timeOf(e.timestamp), 'error', e.source, e.message); }).join('');
   }
 
   function renderSummary(summary) {
@@ -85,7 +108,7 @@
   function refresh() {
     return Promise.all([
       TMSApi.monitoring.summary(),
-      TMSApi.monitoring.logs({ limit: 50 }),
+      TMSApi.monitoring.logs({ limit: 200 }),
       TMSApi.monitoring.errors(20),
     ]).then(function (results) {
       var summaryRes = results[0];
@@ -98,6 +121,10 @@
   }
 
   function init() {
+    ['lgSearch', 'lgLevel', 'lgSource'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener(id === 'lgSearch' ? 'input' : 'change', function () { renderLogs(); });
+    });
     refresh();
     setInterval(refresh, 8000);
     return { refresh: refresh };

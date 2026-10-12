@@ -44,7 +44,7 @@
       z-index: 20;
       font-size: 0.75rem;
       color: rgba(255,255,255,0.75);
-      background: rgba(15,23,42,0.6);
+      background: rgba(5, 8, 13, 0.6);
       padding: 0.35rem 0.65rem;
       border-radius: var(--radius-sm);
     }
@@ -56,8 +56,8 @@
       justify-content: center;
       flex-direction: column;
       gap: 0.75rem;
-      background: rgba(15,23,42,0.85);
-      color: #94A3B8;
+      background: rgba(5, 8, 13, 0.85);
+      color: #91A4BB;
       font-size: 0.875rem;
       z-index: 5;
     }
@@ -111,7 +111,7 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 1.25rem;
       padding: 1rem 1.25rem;
-      background: rgba(15, 23, 42, 0.85);
+      background: rgba(5, 8, 13, 0.85);
       border-top: 1px solid var(--border);
       overflow-y: auto;
       pointer-events: auto;
@@ -146,29 +146,29 @@
       text-transform: uppercase;
       letter-spacing: 0.04em;
       border-radius: 4px;
-      border: 1px solid rgba(59, 130, 246, 0.2);
-      box-shadow: 0 0 8px rgba(59, 130, 246, 0.1);
+      border: 1px solid rgba(22, 139, 255, 0.2);
+      box-shadow: 0 0 8px rgba(22, 139, 255, 0.1);
     }
     .tms-glow-chip--active {
-      background: rgba(16, 185, 129, 0.15);
-      color: #10B981;
-      border-color: rgba(16, 185, 129, 0.4);
-      box-shadow: 0 0 10px rgba(16, 185, 129, 0.25);
-      text-shadow: 0 0 4px rgba(16, 185, 129, 0.4);
+      background: rgba(0, 230, 154, 0.15);
+      color: #00E69A;
+      border-color: rgba(0, 230, 154, 0.4);
+      box-shadow: 0 0 10px rgba(0, 230, 154, 0.25);
+      text-shadow: 0 0 4px rgba(0, 230, 154, 0.4);
     }
     .tms-glow-chip--cyan {
-      background: rgba(6, 182, 212, 0.15);
-      color: #06B6D4;
-      border-color: rgba(6, 182, 212, 0.4);
-      box-shadow: 0 0 10px rgba(6, 182, 212, 0.25);
-      text-shadow: 0 0 4px rgba(6, 182, 212, 0.4);
+      background: rgba(0, 217, 255, 0.15);
+      color: #00D9FF;
+      border-color: rgba(0, 217, 255, 0.4);
+      box-shadow: 0 0 10px rgba(0, 217, 255, 0.25);
+      text-shadow: 0 0 4px rgba(0, 217, 255, 0.4);
     }
     .tms-glow-chip--warning {
-      background: rgba(245, 158, 11, 0.15);
-      color: #F59E0B;
-      border-color: rgba(245, 158, 11, 0.4);
-      box-shadow: 0 0 10px rgba(245, 158, 11, 0.25);
-      text-shadow: 0 0 4px rgba(245, 158, 11, 0.4);
+      background: rgba(255, 176, 32, 0.15);
+      color: #FFB020;
+      border-color: rgba(255, 176, 32, 0.4);
+      box-shadow: 0 0 10px rgba(255, 176, 32, 0.25);
+      text-shadow: 0 0 4px rgba(255, 176, 32, 0.4);
     }
   </style>
 </head>
@@ -178,6 +178,7 @@
 
   <div class="tms-command-body tms-animate-in">
     <!-- CENTER GLOBE -->
+    
     <section class="tms-globe-wrap tms-animate-scale">
       <div id="globeLoading" class="tms-globe-loading">
         <div class="tms-spinner"></div>
@@ -435,14 +436,14 @@
       TMSCharts.drawSparkline(
         document.getElementById('chartTrends'),
         history.entries.map(function (e) { return e.vehicleCount; }),
-        '#2563EB'
+        '#0F72D9'
       );
 
       var barItems = (combined.congestion || []).slice(0, 6).map(function (s) {
         return {
           label: (s.name || s.id || '').slice(0, 8),
           value: Number(s.level) || 0,
-          color: Number(s.level) >= 0.7 ? '#EF4444' : Number(s.level) >= 0.45 ? '#F59E0B' : '#10B981',
+          color: Number(s.level) >= 0.7 ? '#FF4560' : Number(s.level) >= 0.45 ? '#FFB020' : '#00E69A',
         };
       });
       TMSCharts.drawBarChart(document.getElementById('chartCongestion'), barItems);
@@ -643,7 +644,7 @@
       }).catch(function (err) {
         hideGlobeLoading();
         document.getElementById('globeContainer').innerHTML =
-          '<div class="tms-empty-state tms-empty-state--center" style="color:#94A3B8;padding:2rem;">Globe unavailable: ' +
+          '<div class="tms-empty-state tms-empty-state--center" style="color:#91A4BB;padding:2rem;">Globe unavailable: ' +
           escapeHtml(err.message || 'load failed') + '</div>';
         setGlobeStatus('Globe failed to load');
       });

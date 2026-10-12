@@ -65,6 +65,9 @@
     options = options || {};
     var el = typeof container === 'string' ? document.querySelector(container) : container;
     if (!el) return { refresh: function () {} };
+    // The application shell (nav.js) shows measured service health in the top bar; avoid a duplicate strip
+    // (and the YOLO inference this probe would run every 20 s just to show a status).
+    if (document.getElementById('tmsSidebar') && !options.force) { el.innerHTML = ''; return { refresh: function () {}, destroy: function () {} }; }
 
     renderBar(el, { api: null, flask: null, yolo: null });
 

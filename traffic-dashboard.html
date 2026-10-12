@@ -3,210 +3,154 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Operations Dashboard — Traffic Intelligence</title>
+  <title>Dashboard — Traffic Intelligence</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="/public/css/theme.css">
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
   <link rel="stylesheet" href="/public/css/command-center.css">
-  <style>
-    body { margin: 0; }
-    .tms-dashboard-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      flex-wrap: wrap;
-      gap: 1rem;
-      margin-bottom: 1.75rem;
-    }
-    .tms-dashboard-header h1 {
-      margin: 0 0 0.25rem;
-    }
-    .tms-dashboard-header p {
-      margin: 0;
-    }
-    .tms-dashboard-header .header-right {
-      display: flex;
-      gap: 0.5rem;
-      align-items: center;
-    }
-    .tms-dashboard-stats {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 1rem;
-      margin-bottom: 1.75rem;
-    }
-    .stat-card {
-      background: rgba(24, 36, 56, 0.85);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(6, 182, 212, 0.15);
-      border-radius: 12px;
-      padding: 1.15rem 1.25rem;
-      position: relative;
-      overflow: hidden;
-      transition: all 0.25s ease;
-    }
-    .stat-card::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 2px;
-      border-radius: 1px;
-    }
-    .stat-card--blue::before { background: linear-gradient(90deg, #3B82F6, transparent); }
-    .stat-card--amber::before { background: linear-gradient(90deg, #F59E0B, transparent); }
-    .stat-card--green::before { background: linear-gradient(90deg, #10B981, transparent); }
-    .stat-card--red::before { background: linear-gradient(90deg, #EF4444, transparent); }
-
-    .stat-card:hover {
-      border-color: rgba(6, 182, 212, 0.3);
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-      transform: translateY(-2px);
-    }
-    .stat-card .stat-label {
-      font-size: 0.68rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #64748B;
-      margin-bottom: 0.4rem;
-    }
-    .stat-card .stat-value {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 1.8rem;
-      font-weight: 800;
-      line-height: 1.1;
-      font-variant-numeric: tabular-nums;
-    }
-    .stat-card .stat-value--blue { color: #3B82F6; }
-    .stat-card .stat-value--amber { color: #F59E0B; }
-    .stat-card .stat-value--green { color: #10B981; }
-    .stat-card .stat-value--red { color: #EF4444; }
-
-    .stat-card .stat-delta {
-      font-size: 0.68rem;
-      margin-top: 0.3rem;
-      font-weight: 600;
-    }
-    .stat-card .stat-delta--up { color: #10B981; }
-    .stat-card .stat-delta--down { color: #EF4444; }
-
-    .tms-dashboard-grid {
-      display: grid;
-      grid-template-columns: 1.4fr 1fr;
-      gap: 1.25rem;
-    }
-    .panel-card {
-      background: rgba(24, 36, 56, 0.85);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(6, 182, 212, 0.15);
-      border-radius: 12px;
-      padding: 1.15rem 1.25rem;
-      position: relative;
-    }
-    .panel-card h3 {
-      margin: 0 0 0.75rem;
-      font-size: 0.72rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #06B6D4;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-    .panel-card h3::after {
-      content: '';
-      flex: 1;
-      height: 1px;
-      background: linear-gradient(90deg, rgba(6, 182, 212, 0.2), transparent);
-    }
-    .last-update {
-      margin-top: 1.25rem;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.72rem;
-      color: #475569;
-      display: flex;
-      align-items: center;
-      gap: 0.4rem;
-    }
-    .last-update .dot {
-      width: 6px; height: 6px;
-      border-radius: 50%;
-      background: #10B981;
-      box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
-    }
-    @media (max-width: 960px) {
-      .tms-dashboard-stats { grid-template-columns: repeat(2, 1fr); }
-      .tms-dashboard-grid { grid-template-columns: 1fr; }
-    }
-    @media (max-width: 560px) {
-      .tms-dashboard-stats { grid-template-columns: 1fr; }
-    }
-  </style>
+  <link rel="stylesheet" href="/public/css/city-brain.css">
+  <link rel="stylesheet" href="/public/css/dashboard.css">
 </head>
-<body class="tms-app tms-platform tms-bg-gradient tms-grid-bg">
+<body class="tms-app tms-bg-gradient">
   <div id="tmsNavRoot"></div>
   <div id="tmsObsRoot"></div>
 
-  <main class="tms-main tms-platform__main tms-animate-in" style="padding-top:1.75rem;">
-    <div class="tms-dashboard-header">
-      <div>
-        <h1 class="tms-page-title">Operations Dashboard</h1>
-        <p class="tms-page-desc">Live metrics from YOLO detection, multi-agent AI, and CCTV infrastructure.</p>
-      </div>
-      <div class="header-right">
-        <span class="tms-badge" data-city-datastate>…</span>
-        <span class="tms-badge tms-badge--cyan">Traffic Intelligence</span>
-      </div>
-    </div>
-
-    <div class="tms-dashboard-stats">
-      <div class="stat-card stat-card--blue tms-animate-in tms-animate-in--delay-1">
-        <div class="stat-label">Vehicle Count</div>
-        <div class="stat-value stat-value--blue tms-counter" id="statVehicles">—</div>
-        <div class="stat-delta stat-delta--up" id="vehicleDelta"></div>
-      </div>
-      <div class="stat-card stat-card--amber tms-animate-in tms-animate-in--delay-2">
-        <div class="stat-label">Avg Congestion</div>
-        <div class="stat-value stat-value--amber tms-counter" id="statCongestion">—</div>
-        <div class="stat-delta" id="congestionDelta"></div>
-      </div>
-      <div class="stat-card stat-card--green tms-animate-in tms-animate-in--delay-3">
-        <div class="stat-label">Open Lanes</div>
-        <div class="stat-value stat-value--green tms-counter" id="statLanes">—</div>
-      </div>
-      <div class="stat-card stat-card--red tms-animate-in tms-animate-in--delay-4">
-        <div class="stat-label">Priority Vehicles</div>
-        <div class="stat-value stat-value--red tms-counter" id="statPriority">—</div>
-      </div>
-    </div>
-
-    <div class="tms-dashboard-grid">
-      <div class="panel-card tms-animate-in tms-animate-in--delay-3">
-        <h3>Active Junctions</h3>
-        <div id="junctionList"><div class="tms-skeleton tms-skeleton--block"></div></div>
-      </div>
-      <div class="tms-panel-stack" style="gap:1.25rem;">
-        <div class="panel-card tms-animate-in tms-animate-in--delay-4">
-          <h3>AI Decisions</h3>
-          <div id="decisionsList"><div class="tms-empty-state">No live data available</div></div>
-        </div>
-        <div class="panel-card tms-animate-in tms-animate-in--delay-5">
-          <h3>Alerts &amp; Incidents</h3>
-          <div id="alertsList"><div class="tms-empty-state">No live data available</div></div>
+  <main class="db" aria-busy="true">
+    <!-- Page header + city chips (all values from the live API) -->
+    <section class="tms-pagehead">
+      <div class="tms-pagehead__title">
+        <span class="tms-pagehead__icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+        <div>
+          <h1>Dashboard</h1>
+          <p>Real-time city traffic overview and AI-powered insights <span id="dbProv"></span></p>
         </div>
       </div>
-    </div>
+      <div class="db-chips">
+        <div class="db-chip" id="dbCity" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 21h18M5 21V9l5-3v15M10 21V4l9 4v13"/></svg>
+          <span id="dbCityName">—</span>
+        </div>
+        <div class="db-chip db-chip--weather" id="dbWeather" title="">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M17.5 19H8a5 5 0 1 1 .9-9.9A6 6 0 0 1 20 11.5a3.75 3.75 0 0 1-2.5 7.5z"/></svg>
+          <div><b id="dbTemp">—</b><span id="dbCond">Weather</span></div>
+        </div>
+        <a class="db-chip db-chip--stat" href="/camera-setup.html">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="m16 11 5-3v8l-5-3"/></svg>
+          <div><b id="dbCamCount">—</b><span>Cameras</span></div>
+        </a>
+        <a class="db-chip db-chip--stat db-chip--green" href="/traffic-digital-twin.html">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="2.5" width="8" height="19" rx="2"/><circle cx="12" cy="7" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="17" r="1.5"/></svg>
+          <div><b id="dbJunctions">—</b><span>Monitored junctions</span></div>
+        </a>
+        <a class="db-chip db-chip--stat db-chip--red" href="/city-command.html">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>
+          <div><b id="dbIncidentCount">—</b><span>Active incidents</span></div>
+        </a>
+      </div>
+    </section>
 
-    <div class="last-update">
-      <span class="dot"></span>
-      <span>Last sync: <span id="lastUpdate">—</span></span>
-    </div>
+    <!-- KPI row -->
+    <section class="db-kpis" aria-label="Key metrics">
+      <article class="db-kpi" data-tone="cyan">
+        <div class="db-kpi__icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><path d="M5 12h14"/><circle cx="8" cy="17" r="1.6"/><circle cx="16" cy="17" r="1.6"/></svg></div>
+        <div class="db-kpi__body"><div class="db-kpi__label">Vehicles in view</div><div class="db-kpi__value" id="kVehicles">—</div><div class="db-kpi__delta" id="kVehiclesDelta"></div></div>
+        <svg class="db-spark" id="sVehicles" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </article>
+      <article class="db-kpi" data-tone="red">
+        <div class="db-kpi__icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 13 4-4"/></svg></div>
+        <div class="db-kpi__body"><div class="db-kpi__label">Avg. speed</div><div class="db-kpi__value" id="kSpeed">—</div><div class="db-kpi__delta" id="kSpeedNote"></div></div>
+        <svg class="db-spark" id="sSpeed" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </article>
+      <article class="db-kpi" data-tone="amber">
+        <div class="db-kpi__icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg></div>
+        <div class="db-kpi__body"><div class="db-kpi__label">Congestion level</div><div class="db-kpi__value" id="kCongestion">—</div><div class="db-kpi__delta" id="kCongestionNote"></div></div>
+        <div class="db-bars" id="bCongestion" aria-hidden="true"></div>
+      </article>
+      <article class="db-kpi" data-tone="cyan">
+        <div class="db-kpi__icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="m16 11 5-3v8l-5-3"/></svg></div>
+        <div class="db-kpi__body"><div class="db-kpi__label">Active cameras</div><div class="db-kpi__value" id="kCameras">—</div><div class="db-kpi__delta" id="kCamerasNote"></div></div>
+        <div class="db-bars db-bars--green" id="bCameras" aria-hidden="true"></div>
+      </article>
+      <article class="db-kpi" data-tone="red">
+        <div class="db-kpi__icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg></div>
+        <div class="db-kpi__body"><div class="db-kpi__label">Incidents (24h)</div><div class="db-kpi__value" id="kIncidents">—</div><div class="db-kpi__delta" id="kIncidentsNote"></div></div>
+        <svg class="db-spark" id="sIncidents" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </article>
+    </section>
+
+    <!-- Map · trend · distribution -->
+    <section class="db-row db-row--mid">
+      <article class="tms-card db-map">
+        <div class="tms-card-head">
+          <h2>Live Traffic Map <span class="db-live" id="dbMapProv"></span></h2>
+          <a class="tms-btn tms-btn--outline db-btn-sm" href="/traffic-management.html">View Full Map →</a>
+        </div>
+        <div class="db-map__canvas" id="dbMap" role="region" aria-label="Live traffic map"></div>
+        <div class="db-legend">
+          <span><i style="background:var(--success)"></i>Low traffic</span>
+          <span><i style="background:var(--warning)"></i>Moderate</span>
+          <span><i style="background:#FF7A2F"></i>Heavy</span>
+          <span><i style="background:var(--danger)"></i>Severe</span>
+          <span><i style="background:var(--text-dim)"></i>No data</span>
+        </div>
+      </article>
+
+      <article class="tms-card db-trend">
+        <div class="tms-card-head">
+          <h2>Traffic Trend (last 24 hours)</h2>
+          <select id="dbTrendMetric" aria-label="Trend metric">
+            <option value="vehicles">Vehicle count</option>
+            <option value="score">Congestion score</option>
+          </select>
+        </div>
+        <div class="db-trend__chart" id="dbTrend"><div class="tms-empty-state tms-empty-state--center">Loading…</div></div>
+        <div class="db-legend db-legend--center">
+          <span><i style="background:var(--primary)"></i><span id="dbTrendLabel">Vehicle count</span></span>
+          <span><i style="background:var(--accent-purple)"></i>Avg speed</span>
+        </div>
+        <div class="db-footnote" id="dbTrendNote"></div>
+      </article>
+
+      <article class="tms-card db-dist">
+        <div class="tms-card-head"><h2>Vehicle Distribution</h2></div>
+        <div class="db-donut" id="dbDonut"><div class="tms-empty-state tms-empty-state--center">Loading…</div></div>
+      </article>
+    </section>
+
+    <!-- Cameras · incidents · detections + insights -->
+    <section class="db-row db-row--bottom">
+      <article class="tms-card db-feeds">
+        <div class="tms-card-head"><h2>Recent Camera Feeds</h2><a href="/camera-setup.html">View all cameras →</a></div>
+        <div class="db-feeds__grid" id="dbFeeds"><div class="tms-empty-state">Loading…</div></div>
+      </article>
+
+      <article class="tms-card db-incidents">
+        <div class="tms-card-head"><h2>Active Incidents</h2><a href="/city-command.html">View all →</a></div>
+        <div id="dbIncidents"><div class="tms-empty-state">Loading…</div></div>
+      </article>
+
+      <div class="db-side">
+        <article class="tms-card db-detect">
+          <div class="tms-card-head"><h2>Detection Results <span class="db-live" id="dbDetProv"></span></h2><a href="/ai-operations-center.html">View all →</a></div>
+          <div id="dbDetections"><div class="tms-empty-state">Loading…</div></div>
+          <div class="db-conf">
+            <div class="db-conf__label">Mean detector confidence</div>
+            <div class="db-conf__row"><b id="dbConf">—</b><div class="db-conf__bar"><span id="dbConfBar"></span></div></div>
+          </div>
+        </article>
+        <article class="tms-card db-insights">
+          <div class="tms-card-head"><h2>AI Insights</h2><a href="/ai-operations-center.html">View all →</a></div>
+          <ul id="dbInsights" class="db-insights__list"><li class="tms-empty-state">Waiting for the coordinator…</li></ul>
+        </article>
+      </div>
+    </section>
+
+    <div class="db-sync"><span class="db-sync__dot" id="dbSyncDot"></span>Last sync <span id="dbSync">—</span> · <span id="dbMode">connecting…</span></div>
   </main>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="/public/js/api-client.js"></script>
   <script src="/public/js/live-socket.js"></script>
   <script src="/public/js/data-state-badge.js"></script>
@@ -214,69 +158,13 @@
   <script src="/public/js/auth.js"></script>
   <script src="/public/js/nav.js"></script>
   <script src="/public/js/observability-widget.js"></script>
+  <script src="/public/js/why-panel.js"></script>
+  <script src="/public/js/dashboard.js"></script>
   <script>
-  (function () {
     TMSNav.mountNav('#tmsNavRoot', { activeId: 'dashboard' });
     TMSAuth.initAuth({ logoutSelector: '#tmsNavLogout' });
     TMSObservability.mount('#tmsObsRoot');
-
-    function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
-
-    function renderCombined(d) {
-      if (!d) return;
-      var agent = d.agent || {};
-      var summary = d.summary || {};
-
-      TMSData.animateCounter(document.getElementById('statVehicles'), agent.vehicleCount);
-      TMSData.renderMetric(document.getElementById('statCongestion'),
-        summary.avgCongestion != null ? Math.round(Number(summary.avgCongestion) * 100) + '%' : null);
-      TMSData.animateCounter(document.getElementById('statLanes'), summary.openLanes);
-      TMSData.animateCounter(document.getElementById('statPriority'), summary.priorityCount);
-
-      var junctions = d.lanes || [];
-      TMSData.renderList(document.getElementById('junctionList'), junctions, function (j) {
-        var open = (j.lanes || []).filter(function (l) { return l.state === 'open'; }).length;
-        var total = (j.lanes || []).length;
-        var pct = total ? Math.round((open / total) * 100) : 0;
-        var color = pct > 70 ? '#10B981' : pct > 40 ? '#F59E0B' : '#EF4444';
-        return '<div style="padding:0.55rem 0;border-bottom:1px solid rgba(59,130,246,0.08);display:flex;justify-content:space-between;align-items:center;">' +
-          '<div><strong style="color:#F1F5F9;">' + esc(j.name || j.junctionId) + '</strong>' +
-          '<div class="tms-mono" style="font-size:0.72rem;margin-top:0.15rem;color:#64748B;">' + open + '/' + total + ' lanes open</div></div>' +
-          '<div style="width:48px;height:4px;background:rgba(15,23,42,0.6);border-radius:2px;overflow:hidden;">' +
-          '<div style="width:' + pct + '%;height:100%;background:' + color + ';border-radius:2px;transition:width 0.6s ease;"></div></div></div>';
-      });
-
-      var decisions = d.panel || (d.decisions || []).map(function (x) { return x.recommendation || x.decision; });
-      TMSData.renderList(document.getElementById('decisionsList'), decisions.filter(Boolean), function (t) {
-        return '<div style="padding:0.45rem 0;border-bottom:1px solid rgba(59,130,246,0.08);font-size:0.82rem;color:#94A3B8;">' + esc(t) + '</div>';
-      });
-
-      var alerts = [];
-      (d.predictiveWarnings || []).forEach(function (w) {
-        alerts.push({ title: w.warning || w.name, meta: w.level });
-      });
-      (d.priorityVehicles || []).forEach(function (v) {
-        alerts.push({ title: (v.type || 'Emergency') + ' active', meta: v.cameraId, danger: true });
-      });
-      TMSData.renderList(document.getElementById('alertsList'), alerts, function (a) {
-        var bg = a.danger ? 'rgba(239,68,68,0.08)' : 'rgba(245,158,11,0.08)';
-        var bc = a.danger ? '#EF4444' : '#F59E0B';
-        return '<div style="background:' + bg + ';border-left:3px solid ' + bc + ';padding:0.55rem 0.85rem;margin-bottom:0.4rem;border-radius:0 6px 6px 0;">' +
-          '<strong style="font-size:0.82rem;">' + esc(a.title) + '</strong><div class="tms-mono" style="font-size:0.68rem;margin-top:0.15rem;color:#64748B;">' + esc(a.meta) + '</div></div>';
-      });
-
-      document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();
-    }
-
-    function load() {
-      TMSApi.ai.combined().then(function (res) {
-        if (res.ok && res.data) renderCombined(res.data);
-      });
-    }
-    // Socket.IO push with polling fallback
-    if (window.TMSLive) window.TMSLive.frames(renderCombined, { fallbackMs: 5000 });
-    else { load(); setInterval(load, 5000); }
-  })();
+    TMSDashboard.init();
   </script>
 </body>
 </html>

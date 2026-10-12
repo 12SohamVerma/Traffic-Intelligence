@@ -7,7 +7,8 @@
   'use strict';
 
   var GLOBE_CDN = 'https://cdn.jsdelivr.net/npm/globe.gl@2.33.0/dist/globe.gl.min.js';
-  var EARTH_IMG = 'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg';
+  // Dark Earth texture matches the application theme (blue-marble was near-white when zoomed to city level)
+  var EARTH_IMG = 'https://unpkg.com/three-globe/example/img/earth-dark.jpg';
   var BUMP_IMG = 'https://unpkg.com/three-globe/example/img/earth-topology.png';
   var SKY_IMG = 'https://unpkg.com/three-globe/example/img/night-sky.png';
 
@@ -35,9 +36,9 @@
 
   function congestionColor(level) {
     var l = Number(level) || 0;
-    if (l >= 0.7) return '#EF4444';
-    if (l >= 0.45) return '#F59E0B';
-    return '#10B981';
+    if (l >= 0.7) return '#FF4560';
+    if (l >= 0.45) return '#FFB020';
+    return '#00E69A';
   }
 
   function computeClusterCenter(points) {
@@ -63,7 +64,7 @@
         lat: Number(cam.lat),
         lng: Number(cam.lng),
         size: 0.35,
-        color: '#2563EB',
+        color: '#0F72D9',
         label: cam.name || cam.id,
         type: 'camera',
       };
@@ -77,7 +78,7 @@
         lat: Number(v.lat),
         lng: Number(v.lng),
         size: 0.55,
-        color: '#EF4444',
+        color: '#FF4560',
         label: (v.type || 'Emergency') + (v.id ? ' · ' + v.id : ''),
         type: 'emergency',
       };
@@ -125,7 +126,7 @@
         .bumpImageUrl(BUMP_IMG)
         .backgroundImageUrl(SKY_IMG)
         .showAtmosphere(true)
-        .atmosphereColor('#3B82F6')
+        .atmosphereColor('#168BFF')
         .atmosphereAltitude(0.15)
         .pointsData([])
         .pointAltitude(0.02)
@@ -167,7 +168,7 @@
       rings.push({
         lat: Number(cam.lat),
         lng: Number(cam.lng),
-        color: '#3B82F6',
+        color: '#168BFF',
         maxRadius: 1.2 + (idx % 4) * 0.15,
         propagationSpeed: 0.8 + ((idx % 3) * 0.2),
         repeatPeriod: 1300 + ((idx % 3) * 180)
@@ -177,7 +178,7 @@
       rings.push({
         lat: Number(v.lat),
         lng: Number(v.lng),
-        color: '#EF4444',
+        color: '#FF4560',
         maxRadius: 2.8 + (idx % 2) * 0.6,
         propagationSpeed: 2.2 + ((idx % 2) * 0.4),
         repeatPeriod: 900
@@ -235,7 +236,7 @@
     var newRing = {
       lat: Number(lat),
       lng: Number(lng),
-      color: '#06B6D4',
+      color: '#00D9FF',
       maxRadius: 3.0,
       propagationSpeed: 1.5,
       repeatPeriod: 1000
@@ -248,7 +249,7 @@
       if (globeInstance) {
         var rings = globeInstance.ringsData() || [];
         var filtered = rings.filter(function (r) {
-          return !(r.lat === newRing.lat && r.lng === newRing.lng && r.color === '#06B6D4');
+          return !(r.lat === newRing.lat && r.lng === newRing.lng && r.color === '#00D9FF');
         });
         globeInstance.ringsData(filtered);
       }

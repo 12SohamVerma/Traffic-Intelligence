@@ -33,7 +33,7 @@
 
     var valid = values.filter(function (v) { return v != null && !isNaN(v); });
     if (valid.length < 2) {
-      ctx.fillStyle = '#94A3B8';
+      ctx.fillStyle = '#91A4BB';
       ctx.font = '11px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('No live data available', w / 2, h / 2 + 4);
@@ -46,7 +46,7 @@
     var pad = 4;
 
     ctx.beginPath();
-    ctx.strokeStyle = color || '#2563EB';
+    ctx.strokeStyle = color || '#0F72D9';
     ctx.lineWidth = 2;
     valid.forEach(function (v, i) {
       var x = pad + (i / (valid.length - 1)) * (w - pad * 2);
@@ -65,7 +65,7 @@
     ctx.clearRect(0, 0, w, h);
 
     if (!items || !items.length) {
-      ctx.fillStyle = '#94A3B8';
+      ctx.fillStyle = '#91A4BB';
       ctx.font = '11px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('No live data available', w / 2, h / 2 + 4);
@@ -80,9 +80,9 @@
       var barH = (val / maxVal) * (h - 30);
       var x = 10 + idx * (barW + 8);
       var y = h - 10 - barH;
-      ctx.fillStyle = item.color || '#2563EB';
+      ctx.fillStyle = item.color || '#0F72D9';
       ctx.fillRect(x, y, barW, barH);
-      ctx.fillStyle = '#64748B';
+      ctx.fillStyle = '#6B8299';
       ctx.font = '9px Inter, sans-serif';
       ctx.textAlign = 'center';
       var label = (item.label || '').slice(0, 8);
@@ -103,18 +103,18 @@
     var ok = status === 'ok';
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = '#E2E8F0';
+    ctx.strokeStyle = '#DDE7F2';
     ctx.lineWidth = 6;
     ctx.stroke();
 
     if (ok) {
       ctx.beginPath();
       ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI * 2 - Math.PI / 2);
-      ctx.strokeStyle = '#10B981';
+      ctx.strokeStyle = '#00E69A';
       ctx.stroke();
     }
 
-    ctx.fillStyle = ok ? '#10B981' : '#94A3B8';
+    ctx.fillStyle = ok ? '#00E69A' : '#91A4BB';
     ctx.font = 'bold 11px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(ok ? 'OK' : '—', cx, cy + 4);

@@ -55,7 +55,7 @@
   box-shadow: var(--shadow-sm);
 }
 .cctv-card h4 { padding: 0.65rem 0.85rem; font-size: 0.82rem; border-bottom: 1px solid var(--border); font-weight: 600; }
-.cctv-card .feed { aspect-ratio: 16/10; background: #0f172a; position: relative; }
+.cctv-card .feed { aspect-ratio: 16/10; background: #05080d; position: relative; }
 .cctv-card .feed .live-badge {
   position: absolute; top: 6px; left: 6px; z-index: 2;
 }
@@ -137,10 +137,10 @@
   display: inline-block; font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
   padding: 0.2rem 0.5rem; border-radius: 999px; background: var(--bg-subtle); color: var(--text-secondary);
 }
-.tms-ma-status--ok { background: rgba(16,185,129,0.12); color: var(--success); }
-.tms-ma-status--warn { background: rgba(245,158,11,0.12); color: var(--warning); }
-.tms-ma-status--err { background: rgba(239,68,68,0.12); color: var(--danger); }
-.tms-ma-status--info { background: rgba(37,99,235,0.12); color: var(--primary); }
+.tms-ma-status--ok { background: rgba(0, 230, 154, 0.12); color: var(--success); }
+.tms-ma-status--warn { background: rgba(255, 176, 32, 0.12); color: var(--warning); }
+.tms-ma-status--err { background: rgba(255, 69, 96, 0.12); color: var(--danger); }
+.tms-ma-status--info { background: rgba(15, 114, 217, 0.12); color: var(--primary); }
 .tms-ma-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
 .tms-ma-count { background: var(--bg-subtle); border-radius: var(--radius-sm); padding: 0.45rem 0.55rem; font-size: 0.72rem; }
 .tms-ma-count strong { display: block; font-size: 1.1rem; color: var(--text); }

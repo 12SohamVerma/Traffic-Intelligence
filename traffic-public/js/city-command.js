@@ -13,7 +13,7 @@
   var esc = UI.esc;
   var EMPTY = UI.EMPTY;
   var LEVELS = ['free', 'light', 'moderate', 'heavy', 'severe', 'unknown'];
-  var LEVEL_COLOR = { free: '#10B981', light: '#22C55E', moderate: '#F59E0B', heavy: '#F97316', severe: '#EF4444', unknown: '#64748B' };
+  var LEVEL_COLOR = { free: '#00E69A', light: '#22C55E', moderate: '#FFB020', heavy: '#F97316', severe: '#FF4560', unknown: '#6B8299' };
 
   var S = {
     map: null, layers: {}, state: null, events: [], combined: null, metrics: null, role: null,
@@ -61,7 +61,7 @@
       var cam = road.cameraIds[0];
       var lvl = levelOf(road);
       var sim = simBy[cam];
-      var color = sim ? (sim.open ? LEVEL_COLOR[sim.vc >= 0.8 ? 'severe' : sim.vc >= 0.6 ? 'heavy' : sim.vc >= 0.4 ? 'moderate' : 'free'] : '#94A3B8') : LEVEL_COLOR[lvl];
+      var color = sim ? (sim.open ? LEVEL_COLOR[sim.vc >= 0.8 ? 'severe' : sim.vc >= 0.6 ? 'heavy' : sim.vc >= 0.4 ? 'moderate' : 'free'] : '#91A4BB') : LEVEL_COLOR[lvl];
       var pts = road.geometry && road.geometry.length >= 2 ? road.geometry.map(function (p) { return [p.lat, p.lng]; }) : null;
       var opts = { color: color, weight: 7, opacity: lvl === 'unknown' && !sim ? 0.4 : 0.9, dashArray: sim ? '2,6' : lvl === 'unknown' ? '6,8' : null };
       var layer = pts ? L.polyline(pts, opts) : L.circleMarker([road.lat, road.lng], Object.assign({ radius: 12, fillOpacity: 0.15 }, opts));
@@ -75,7 +75,7 @@
     S.layers.cameras.clearLayers();
     ((S.state && S.state.cameras) || []).forEach(function (c) {
       var ok = c.feed.status === 'reporting';
-      S.layers.cameras.addLayer(L.circleMarker([c.lat, c.lng], { radius: 4, color: ok ? '#22D3EE' : '#64748B', weight: 2, fillOpacity: 1 })
+      S.layers.cameras.addLayer(L.circleMarker([c.lat, c.lng], { radius: 4, color: ok ? '#00D9FF' : '#6B8299', weight: 2, fillOpacity: 1 })
         .bindTooltip(esc(c.name) + ' · ' + esc(c.feed.provenance.toUpperCase()) + ' · ' + esc(c.feed.status) + (c.place && c.place.label ? '<br>' + esc(c.place.label) : '')));
     });
   }
@@ -85,7 +85,7 @@
     g.clearLayers();
     S.events.filter(function (e) { return e.status !== 'resolved'; }).forEach(function (e) {
       var p = e.priority ? e.priority.label : 'LOW';
-      var color = p === 'CRITICAL' || p === 'HIGH' ? '#EF4444' : p === 'MEDIUM' ? '#F59E0B' : '#94A3B8';
+      var color = p === 'CRITICAL' || p === 'HIGH' ? '#FF4560' : p === 'MEDIUM' ? '#FFB020' : '#91A4BB';
       var m = L.circleMarker([e.latitude, e.longitude], { radius: 7 + Math.min(6, (e.sources || []).length * 2), color: color, weight: 2, fillColor: color, fillOpacity: 0.3, className: p === 'CRITICAL' ? 'cc-pulse' : '' });
       m.bindTooltip(esc(e.eventId) + ' · ' + esc(e.type) + ' · ' + p);
       m.on('click', function () { global.TMSWhy.open('event', e.eventId); });
@@ -97,13 +97,13 @@
     S.layers.corridors.clearLayers();
     ((S.state && S.state.corridors) || []).filter(function (k) { return k.route && ['PENDING_APPROVAL', 'APPROVED', 'ACTIVE'].indexOf(k.state) >= 0; }).forEach(function (k) {
       S.layers.corridors.addLayer(L.polyline(k.route.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), {
-        color: k.state === 'ACTIVE' ? '#10B981' : '#22D3EE', weight: 5, dashArray: k.state === 'ACTIVE' ? null : '8,6',
+        color: k.state === 'ACTIVE' ? '#00E69A' : '#00D9FF', weight: 5, dashArray: k.state === 'ACTIVE' ? null : '8,6',
       }).bindTooltip('Corridor ' + esc(k.vehicleId) + ' · ' + esc(k.state) + ' · RECOMMENDATION').on('click', function () { global.TMSWhy.open('corridor', k.corridorId); }));
     });
     S.layers.vehicles.clearLayers();
     ((S.state && S.state.vehicles) || []).forEach(function (v) {
       var em = ['ambulance', 'police', 'fire', 'fire_truck', 'emergency'].indexOf(v.type) >= 0;
-      S.layers.vehicles.addLayer(L.circleMarker([v.lat, v.lng], { radius: em ? 8 : 5, color: em ? '#EF4444' : '#3B82F6', weight: 2, fillOpacity: v.stale ? 0.2 : 0.8 })
+      S.layers.vehicles.addLayer(L.circleMarker([v.lat, v.lng], { radius: em ? 8 : 5, color: em ? '#FF4560' : '#168BFF', weight: 2, fillOpacity: v.stale ? 0.2 : 0.8 })
         .bindTooltip(esc(v.type) + ' ' + esc(v.id) + ' · GPS ' + v.ageSec + 's ago'));
     });
   }
@@ -327,9 +327,9 @@
   function onMapClick(e) {
     var tab = document.querySelector('.cc-tabs [aria-selected="true"]').dataset.tab;
     if (tab !== 'routing') return;
-    if (!S.routeStart || S.routeEnd) { S.routeStart = e.latlng; S.routeEnd = null; S.layers.route.clearLayers(); S.layers.route.addLayer(L.circleMarker(e.latlng, { radius: 6, color: '#22D3EE' })); return; }
+    if (!S.routeStart || S.routeEnd) { S.routeStart = e.latlng; S.routeEnd = null; S.layers.route.clearLayers(); S.layers.route.addLayer(L.circleMarker(e.latlng, { radius: 6, color: '#00D9FF' })); return; }
     S.routeEnd = e.latlng;
-    S.layers.route.addLayer(L.circleMarker(e.latlng, { radius: 6, color: '#10B981' }));
+    S.layers.route.addLayer(L.circleMarker(e.latlng, { radius: 6, color: '#00E69A' }));
     planRoute();
   }
 
@@ -341,7 +341,7 @@
       var plan = res.data;
       plan.candidates.forEach(function (c) {
         S.layers.route.addLayer(L.polyline(c.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), {
-          color: c.label === plan.selected.label ? '#10B981' : '#64748B', weight: c.label === plan.selected.label ? 6 : 4, opacity: 0.9, dashArray: c.label === plan.selected.label ? null : '6,6',
+          color: c.label === plan.selected.label ? '#00E69A' : '#6B8299', weight: c.label === plan.selected.label ? 6 : 4, opacity: 0.9, dashArray: c.label === plan.selected.label ? null : '6,6',
         }).bindTooltip('Route ' + c.label + ': ' + c.predictedDurationMin + ' min'));
       });
       out.innerHTML = plan.candidates.map(function (c) {

@@ -128,7 +128,7 @@
     var coords = coordsFromGeometry(routeResult.geometry);
     if (!coords.length) return null;
     var line = L.polyline(coords, {
-      color: options.color || '#10B981',
+      color: options.color || '#00E69A',
       weight: options.weight || 5,
       opacity: options.opacity || 0.9,
     });

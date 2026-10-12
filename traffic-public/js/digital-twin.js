@@ -252,7 +252,7 @@
 
     cameras.forEach(function (cam) {
       var health = self.cameraHealth[cam.id] || 'unknown';
-      var color = health === 'online' ? '#2563EB' : health === 'offline' ? '#EF4444' : '#94A3B8';
+      var color = health === 'online' ? '#0F72D9' : health === 'offline' ? '#FF4560' : '#91A4BB';
       var marker = L.circleMarker([cam.lat, cam.lng], {
         radius: 9,
         color: '#fff',
@@ -277,7 +277,7 @@
     segs.forEach(function (seg) {
       if (seg.lat1 == null) return;
       var level = Number(seg.level) || 0;
-      var color = level >= 0.7 ? '#EF4444' : level >= 0.45 ? '#F59E0B' : '#10B981';
+      var color = level >= 0.7 ? '#FF4560' : level >= 0.45 ? '#FFB020' : '#00E69A';
       var line = L.polyline([[seg.lat1, seg.lng1], [seg.lat2, seg.lng2]], {
         color: color,
         weight: 6,
@@ -301,7 +301,7 @@
       var m = L.marker([v.lat, v.lng], {
         icon: L.divIcon({
           className: '',
-          html: '<div style="background:#EF4444;color:#fff;padding:2px 6px;border-radius:4px;font-size:10px;font-weight:700;white-space:nowrap;">' +
+          html: '<div style="background:#FF4560;color:#fff;padding:2px 6px;border-radius:4px;font-size:10px;font-weight:700;white-space:nowrap;">' +
             escapeHtml((v.type || 'EM').toUpperCase()) + '</div>',
           iconAnchor: [20, 10],
         }),
@@ -323,7 +323,7 @@
     withSug.forEach(function (seg) {
       if (seg.lat1 == null) return;
       var line = L.polyline([[seg.lat1, seg.lng1], [seg.lat2, seg.lng2]], {
-        color: '#2563EB',
+        color: '#0F72D9',
         weight: 3,
         opacity: 0.7,
         dashArray: '8,6',
@@ -345,7 +345,7 @@
       var cam = self.cameras.find(function (c) { return c.id === j.junctionId; });
       if (!cam) return;
       var occ = (j.lanes || []).reduce(function (m, l) { return Math.max(m, Number(l.occupancy) || 0); }, 0);
-      var color = occ >= 0.65 ? '#EF4444' : occ >= 0.4 ? '#F59E0B' : '#10B981';
+      var color = occ >= 0.65 ? '#FF4560' : occ >= 0.4 ? '#FFB020' : '#00E69A';
       var ring = L.circleMarker([cam.lat, cam.lng], {
         radius: 16,
         color: color,
@@ -495,7 +495,7 @@
     return TMSRouting.routeFromGps(this.map, this.navRouteGroup, this.navUserMarker, {
       lat: Number(entity.lat),
       lng: Number(entity.lng),
-    }, { color: '#10B981' }).then(function (result) {
+    }, { color: '#00E69A' }).then(function (result) {
       self.navUserMarker = result.userMarker;
       self.highlightEntity(entity);
       var panel = document.getElementById('layerStatus');
@@ -528,8 +528,8 @@
   DigitalTwin.prototype.highlightEntity = function (entity) {
     if (!this.voiceHighlightGroup || !entity || entity.lat == null) return;
     this.voiceHighlightGroup.clearLayers();
-    var colors = { camera: '#2563EB', congestion: '#F59E0B', emergency: '#EF4444', junction: '#10B981', gps: '#8B5CF6' };
-    var color = colors[entity.type] || '#2563EB';
+    var colors = { camera: '#0F72D9', congestion: '#FFB020', emergency: '#FF4560', junction: '#00E69A', gps: '#9B7BFF' };
+    var color = colors[entity.type] || '#0F72D9';
     if (entity.type === 'gps') {
       var pulseIcon = L.divIcon({
         className: 'tms-gps-pulse-marker',

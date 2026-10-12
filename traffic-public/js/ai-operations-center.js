@@ -116,7 +116,7 @@
       ctx.fillRect(0, 0, w, h);
 
       // ── Subtle grid ──
-      ctx.strokeStyle = 'rgba(59,130,246,0.04)';
+      ctx.strokeStyle = 'rgba(22, 139, 255, 0.04)';
       ctx.lineWidth = 0.5;
       for (var gx = 0; gx < w; gx += 30) {
         ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
@@ -138,7 +138,7 @@
         ctx.lineWidth = isActive ? 1.6 : 0.9;
         ctx.setLineDash(isActive ? [6, 12] : []);
         ctx.lineDashOffset = graphTime * (isActive ? -8 : 0);
-        ctx.strokeStyle = isActive ? 'rgba(59,130,246,0.35)' : 'rgba(71,85,105,0.12)';
+        ctx.strokeStyle = isActive ? 'rgba(22, 139, 255, 0.35)' : 'rgba(71,85,105,0.12)';
         ctx.stroke();
         ctx.setLineDash([]);
       });
@@ -177,7 +177,7 @@
 
         if (isActive) {
           ctx.shadowBlur = 8;
-          ctx.shadowColor = 'rgba(6,182,212,0.6)';
+          ctx.shadowColor = 'rgba(0, 217, 255, 0.6)';
         } else {
           ctx.shadowBlur = 0;
         }
@@ -201,19 +201,19 @@
       ctx.beginPath();
       ctx.arc(cx, cy, coordPulseR, 0, Math.PI * 2);
       var coordGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coordPulseR);
-      coordGrad.addColorStop(0, 'rgba(6,182,212,0.2)');
-      coordGrad.addColorStop(1, 'rgba(6,182,212,0.05)');
+      coordGrad.addColorStop(0, 'rgba(0, 217, 255, 0.2)');
+      coordGrad.addColorStop(1, 'rgba(0, 217, 255, 0.05)');
       ctx.fillStyle = coordGrad;
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = '#06B6D4';
+      ctx.strokeStyle = '#00D9FF';
       ctx.shadowBlur = 14;
-      ctx.shadowColor = 'rgba(6,182,212,0.5)';
+      ctx.shadowColor = 'rgba(0, 217, 255, 0.5)';
       ctx.stroke();
       ctx.restore();
 
       // Coordinator label
-      ctx.fillStyle = '#e2e8f0';
+      ctx.fillStyle = '#dde7f2';
       ctx.font = 'bold 9px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -233,27 +233,27 @@
           // Active outer glow
           ctx.beginPath();
           ctx.arc(ax, ay, nodeR + 6, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(59,130,246,0.08)';
+          ctx.fillStyle = 'rgba(22, 139, 255, 0.08)';
           ctx.fill();
 
           // Active node fill
           ctx.beginPath();
           ctx.arc(ax, ay, nodeR, 0, Math.PI * 2);
           var agGrad = ctx.createRadialGradient(ax, ay, 0, ax, ay, nodeR);
-          agGrad.addColorStop(0, 'rgba(59,130,246,0.18)');
-          agGrad.addColorStop(1, 'rgba(59,130,246,0.04)');
+          agGrad.addColorStop(0, 'rgba(22, 139, 255, 0.18)');
+          agGrad.addColorStop(1, 'rgba(22, 139, 255, 0.04)');
           ctx.fillStyle = agGrad;
           ctx.fill();
           ctx.lineWidth = 2;
-          ctx.strokeStyle = '#3B82F6';
+          ctx.strokeStyle = '#168BFF';
           ctx.shadowBlur = 12;
-          ctx.shadowColor = 'rgba(59,130,246,0.5)';
+          ctx.shadowColor = 'rgba(22, 139, 255, 0.5)';
           ctx.stroke();
         } else {
           // Inactive node
           ctx.beginPath();
           ctx.arc(ax, ay, nodeR, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(15,23,42,0.8)';
+          ctx.fillStyle = 'rgba(5, 8, 13, 0.8)';
           ctx.fill();
           ctx.lineWidth = 1.2;
           ctx.strokeStyle = 'rgba(71,85,105,0.4)';
@@ -262,7 +262,7 @@
         ctx.restore();
 
         // Node label
-        ctx.fillStyle = isActive ? '#e2e8f0' : '#64748b';
+        ctx.fillStyle = isActive ? '#dde7f2' : '#6b8299';
         ctx.font = (isActive ? 'bold ' : '') + '7.5px Inter, system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -271,10 +271,10 @@
         // Status dot below node
         ctx.beginPath();
         ctx.arc(ax, ay + nodeR + 6, 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = isActive ? '#10b981' : '#475569';
+        ctx.fillStyle = isActive ? '#00e69a' : '#4a5e73';
         if (isActive) {
           ctx.shadowBlur = 4;
-          ctx.shadowColor = '#10b981';
+          ctx.shadowColor = '#00e69a';
         }
         ctx.fill();
         ctx.shadowBlur = 0;
@@ -336,7 +336,7 @@
       ctx.stroke();
 
       // Ring percentage label
-      ctx.fillStyle = 'rgba(100,116,139,0.5)';
+      ctx.fillStyle = 'rgba(107, 130, 153, 0.5)';
       ctx.font = '6px Inter, system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
@@ -361,7 +361,7 @@
       var lx = cx + labelR * Math.cos(angle);
       var ly = cy + labelR * Math.sin(angle);
 
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = '#91a4bb';
       ctx.font = '7px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -403,15 +403,15 @@
     ctx.closePath();
 
     // Translucent fill
-    ctx.fillStyle = 'rgba(59,130,246,0.15)';
+    ctx.fillStyle = 'rgba(22, 139, 255, 0.15)';
     ctx.fill();
 
     // Glowing border
     ctx.save();
-    ctx.strokeStyle = '#3B82F6';
+    ctx.strokeStyle = '#168BFF';
     ctx.lineWidth = 1.8;
     ctx.shadowBlur = 10;
-    ctx.shadowColor = 'rgba(59,130,246,0.5)';
+    ctx.shadowColor = 'rgba(22, 139, 255, 0.5)';
     ctx.stroke();
     ctx.restore();
 
@@ -425,10 +425,10 @@
       ctx.save();
       ctx.beginPath();
       ctx.arc(x, y, 3, 0, Math.PI * 2);
-      ctx.fillStyle = activeList.indexOf(ax.id) >= 0 ? '#3B82F6' : '#475569';
+      ctx.fillStyle = activeList.indexOf(ax.id) >= 0 ? '#168BFF' : '#4a5e73';
       if (activeList.indexOf(ax.id) >= 0) {
         ctx.shadowBlur = 6;
-        ctx.shadowColor = '#3B82F6';
+        ctx.shadowColor = '#168BFF';
       }
       ctx.fill();
       ctx.restore();

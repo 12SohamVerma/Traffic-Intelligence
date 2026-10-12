@@ -135,10 +135,10 @@
   }
 
   function congestionColor(level) {
-    if (level == null) return '#94A3B8';
-    if (level >= 0.7) return '#EF4444';
-    if (level >= 0.45) return '#F59E0B';
-    return '#10B981';
+    if (level == null) return '#91A4BB';
+    if (level >= 0.7) return '#FF4560';
+    if (level >= 0.45) return '#FFB020';
+    return '#00E69A';
   }
 
   global.TMSS2 = {

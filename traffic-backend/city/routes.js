@@ -384,6 +384,42 @@ function registerCityRoutes(app, brain, { requireRole, getSession, getMultiAgent
     }
   });
 
+  // ----- observation history (dashboard trend): per-bucket mean per camera, then summed / averaged -----
+  app.get('/api/city/history', (req, res) => send(res, async () => {
+    const hours = Math.min(168, Math.max(1, Number(req.query.hours) || 24));
+    const bucketMin = Math.min(240, Math.max(5, Number(req.query.bucket) || 60));
+    if (!brain.db) return { available: false, message: 'No live data available', buckets: [] };
+    const from = new Date(Date.now() - hours * 3600e3).toISOString();
+    const rows = await brain.db.dbQuery(
+      "SELECT CAST(strftime('%s', timestamp) AS INTEGER) / ? AS b, camera_id," + ' AVG(vehicle_count) AS v, AVG(score) AS s, AVG(speed_kmh) AS sp, COUNT(*) AS n, GROUP_CONCAT(DISTINCT provenance) AS p ' +
+      'FROM city_observations WHERE timestamp >= ? GROUP BY b, camera_id ORDER BY b', [bucketMin * 60, from]);
+    const byBucket = new Map();
+    const prov = new Set();
+    rows.forEach((r) => {
+      const k = r.b;
+      const e = byBucket.get(k) || { t: new Date(k * bucketMin * 60 * 1000).toISOString(), vehicles: 0, scoreSum: 0, speeds: [], cameras: 0, samples: 0 };
+      e.vehicles += r.v || 0;
+      e.scoreSum += r.s || 0;
+      if (r.sp != null) e.speeds.push(r.sp);
+      e.cameras += 1;
+      e.samples += r.n;
+      String(r.p || '').split(',').filter(Boolean).forEach((x) => prov.add(x));
+      byBucket.set(k, e);
+    });
+    const buckets = [...byBucket.values()].map((e) => ({
+      t: e.t,
+      vehicles: Math.round(e.vehicles * 10) / 10,
+      score: Math.round((e.scoreSum / e.cameras) * 100) / 100,
+      speedKmh: e.speeds.length ? Math.round((e.speeds.reduce((a, x) => a + x, 0) / e.speeds.length) * 10) / 10 : null,
+      cameras: e.cameras,
+      samples: e.samples,
+    }));
+    return {
+      available: buckets.length > 0, hours, bucketMin, buckets, provenance: [...prov],
+      method: 'per bucket: mean vehicles in view per camera, summed over cameras; congestion score averaged; speed only where measured',
+    };
+  }));
+
   // ----- decision memory -----
   app.get('/api/city/memory', (req, res) => send(res, async () => {
     const q = req.query || {};

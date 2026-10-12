@@ -20,7 +20,7 @@
       heatmap: true,
     },
     overlayOpacity: 0.75,
-    currentBase: 'street',
+    currentBase: 'dark',
     baseLayers: {},
     combined: null,
     cameras: [],
@@ -65,8 +65,13 @@
     state.baseLayers.hybrid = L.layerGroup([state.baseLayers.satellite, labels]);
     state.baseLayers._labels = labels;
 
-    state.baseLayers.street.addTo(state.map);
-    state.currentBase = 'street';
+    // Default basemap matches the app theme (keyless Esri dark-gray canvas + labels); others stay selectable
+    state.baseLayers.dark = L.layerGroup([
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { attribution: attr, maxNativeZoom: 16, maxZoom: 19 }),
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 19 }),
+    ]);
+    state.baseLayers.dark.addTo(state.map);
+    state.currentBase = 'dark';
     state.routeLayer = TMSRouting.ensureRouteLayer(state.map, null);
     initLayerGroups();
 
@@ -296,10 +301,10 @@
         state.routeLayer.clearLayers();
         plan.candidates.forEach(function (c) {
           if (c.label === plan.selected.label) return;
-          state.routeLayer.addLayer(L.polyline(c.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), { color: '#64748B', weight: 4, opacity: 0.6, dashArray: '6,6' })
+          state.routeLayer.addLayer(L.polyline(c.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), { color: '#6B8299', weight: 4, opacity: 0.6, dashArray: '6,6' })
             .bindTooltip('Route ' + c.label + ': ' + c.predictedDurationMin + ' min'));
         });
-        var sel = L.polyline(plan.selected.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), { color: '#10B981', weight: 6, opacity: 0.9 });
+        var sel = L.polyline(plan.selected.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), { color: '#00E69A', weight: 6, opacity: 0.9 });
         state.routeLayer.addLayer(sel);
         state.map.fitBounds(sel.getBounds(), { padding: [30, 30] });
         var summary = 'Route ' + plan.selected.label + ' (' + plan.strategy + '): ' + plan.selected.distanceKm + ' km · ' +
@@ -319,7 +324,7 @@
         if (btn) { btn.disabled = false; btn.textContent = 'Get shortest path'; }
       });
     }
-    return TMSRouting.routeBetween(state.map, state.routeLayer, from, to, { color: '#10B981' })
+    return TMSRouting.routeBetween(state.map, state.routeLayer, from, to, { color: '#00E69A' })
       .then(function (result) {
         if (!state.layerEnabled.route) setLayerVisible('route', true);
         if (info) info.textContent = TMSRouting.formatSummary(result);
@@ -377,7 +382,7 @@
     if (state.layerEnabled.traffic || state.layerEnabled.heatmap) {
       (d.congestion || []).forEach(function (seg) {
         if (seg.lat1 == null) return;
-        var color = (seg.level || 0) >= 0.7 ? '#EF4444' : (seg.level || 0) >= 0.4 ? '#F59E0B' : '#10B981';
+        var color = (seg.level || 0) >= 0.7 ? '#FF4560' : (seg.level || 0) >= 0.4 ? '#FFB020' : '#00E69A';
         var weight = state.layerEnabled.heatmap ? 8 + Math.round((seg.level || 0) * 6) : 6;
         var line = L.polyline([[seg.lat1, seg.lng1], [seg.lat2, seg.lng2]], {
           color: color, weight: weight, opacity: op,
@@ -410,7 +415,7 @@
       (d.priorityVehicles || []).forEach(function (v) {
         if (v.lat == null) return;
         var m = L.circleMarker([v.lat, v.lng], {
-          radius: 9, color: '#2563EB', fillColor: '#2563EB', fillOpacity: op, weight: 2,
+          radius: 9, color: '#0F72D9', fillColor: '#0F72D9', fillOpacity: op, weight: 2,
         });
         m.bindPopup('<strong>' + esc(v.type || 'Emergency') + '</strong> · ' + esc(v.id || ''));
         m.vehicleData = v;
@@ -439,7 +444,7 @@
         return e.family === 'incident' || e.family === 'hazard';
       }).forEach(function (e) {
         var m = L.circleMarker([e.latitude, e.longitude], {
-          radius: 8, color: '#EF4444', fillColor: '#EF4444', fillOpacity: op, weight: 2,
+          radius: 8, color: '#FF4560', fillColor: '#FF4560', fillOpacity: op, weight: 2,
         });
         m.bindPopup('<strong>' + esc(e.description || e.type) + '</strong><br>' + esc((e.sources || []).join(', ')) +
           ' · confidence ' + Math.round((e.confidence || 0) * 100) + '%' +
@@ -451,7 +456,7 @@
     if (state.layerEnabled.cctv) {
       state.cameras.forEach(function (cam) {
         var m = L.circleMarker([cam.lat, cam.lng], {
-          radius: 7, color: '#8B5CF6', fillColor: '#8B5CF6', fillOpacity: op, weight: 2,
+          radius: 7, color: '#9B7BFF', fillColor: '#9B7BFF', fillOpacity: op, weight: 2,
         });
         m.bindPopup(esc(cam.name || cam.id));
         m.cameraData = cam;
@@ -488,7 +493,7 @@
       state.closures.forEach(function (c) {
         if (c.lat == null) return;
         var m = L.circleMarker([c.lat, c.lng], {
-          radius: 8, color: '#111827', fillColor: '#374151', fillOpacity: 0.85, weight: 2,
+          radius: 8, color: '#080e17', fillColor: '#374151', fillOpacity: 0.85, weight: 2,
         });
         m.bindPopup('<strong>' + esc(c.name || 'Closure') + '</strong><br>' + esc(c.reason || ''));
         state.layerGroups.closures.addLayer(m);
@@ -680,7 +685,7 @@
       
       html += '<div style="margin-top:0.4rem; padding-top:0.4rem; border-top:1px solid var(--border);">';
       html += '<strong>AI Intelligence Recommendation:</strong>';
-      html += '<div style="font-size:0.74rem; background:rgba(59,130,246,0.1); border-left:2px solid var(--primary); padding:0.3rem 0.5rem; margin-top:0.2rem; border-radius:0 4px 4px 0;">' + aiRec + '</div>';
+      html += '<div style="font-size:0.74rem; background:rgba(22, 139, 255, 0.1); border-left:2px solid var(--primary); padding:0.3rem 0.5rem; margin-top:0.2rem; border-radius:0 4px 4px 0;">' + aiRec + '</div>';
       html += '</div>';
 
       html += '<div style="margin-top:0.5rem; display:flex; gap:0.4rem;">';
@@ -811,9 +816,9 @@
 
     var routePromise;
     if (state.myGps && !options.forceGps) {
-      routePromise = TMSRouting.routeBetween(state.map, state.routeLayer, state.myGps, dest, { color: '#10B981' });
+      routePromise = TMSRouting.routeBetween(state.map, state.routeLayer, state.myGps, dest, { color: '#00E69A' });
     } else {
-      routePromise = TMSRouting.routeFromGps(state.map, state.routeLayer, state.userMarker, dest, { color: '#10B981' })
+      routePromise = TMSRouting.routeFromGps(state.map, state.routeLayer, state.userMarker, dest, { color: '#00E69A' })
         .then(function (r) {
           state.myGps = r.gps;
           state.userMarker = r.userMarker;

@@ -70,13 +70,13 @@
     var cv = document.getElementById('csCanvas');
     var g = cv.getContext('2d');
     g.clearRect(0, 0, 640, 640);
-    g.fillStyle = 'rgba(34,211,238,0.55)';
+    g.fillStyle = 'rgba(0, 217, 255, 0.55)';
     S.guide.forEach(function (p) { g.beginPath(); g.arc(p[0] * 640, p[1] * 640, 2.2, 0, Math.PI * 2); g.fill(); });
-    var colors = ['#22C55E', '#F59E0B', '#3B82F6', '#EC4899', '#A855F7', '#14B8A6'];
+    var colors = ['#22C55E', '#FFB020', '#168BFF', '#EC4899', '#A855F7', '#14B8A6'];
     S.lanes.forEach(function (l, i) { drawPoly(g, l.polygon, colors[i % colors.length], l.laneId + ' ' + l.direction, true); });
     if (S.current.length) drawPoly(g, S.current, '#FFFFFF', 'drawing…', false);
     S.ground.forEach(function (p, i) {
-      g.fillStyle = '#EF4444'; g.beginPath(); g.arc(p[0] * 640, p[1] * 640, 5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#FF4560'; g.beginPath(); g.arc(p[0] * 640, p[1] * 640, 5, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#fff'; g.font = '700 12px monospace'; g.fillText('G' + (i + 1), p[0] * 640 + 7, p[1] * 640 - 7);
     });
     document.getElementById('csLanes').innerHTML = S.lanes.length ? S.lanes.map(function (l, i) {

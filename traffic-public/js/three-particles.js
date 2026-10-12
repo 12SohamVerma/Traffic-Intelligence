@@ -45,7 +45,7 @@
       positions[i * 3 + 1] = (Math.random() - 0.5) * 1000;
       positions[i * 3 + 2] = (Math.random() - 0.5) * 1000;
 
-      colors[i * 3] = 0.23; // #3B82F6 base
+      colors[i * 3] = 0.23; // #168BFF base
       colors[i * 3 + 1] = 0.51;
       colors[i * 3 + 2] = 0.96;
     }

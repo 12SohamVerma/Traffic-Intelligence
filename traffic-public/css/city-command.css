@@ -3,6 +3,9 @@
  * Uses theme.css tokens; panels are collapsible so the map always dominates.
  */
 .cc-body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); overflow: hidden; }
+/* Shell integration: brand lives in the app top bar; this page keeps its own map-aware search */
+.cc-body .cc-top__brand { display: none; }
+.cc-body .tms-topbar__search { display: none; }
 .cc-stage { position: relative; height: calc(100vh - var(--nav-height)); }
 .cc-map { position: absolute; inset: 0; background: #0b1220; }
 .cc-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -20,7 +23,7 @@
 .cc-top__label { font: 700 0.56rem/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
 .cc-search { position: relative; margin-left: auto; min-width: min(380px, 100%); }
 .cc-search input, .cc-input {
-  width: 100%; box-sizing: border-box; background: rgba(15, 23, 42, 0.85); color: var(--text);
+  width: 100%; box-sizing: border-box; background: rgba(5, 8, 13, 0.85); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.45rem 0.6rem; font: 500 0.75rem var(--font-sans);
 }
 .cc-input { width: auto; }
@@ -46,7 +49,7 @@
 .cc-label { font: 700 0.58rem/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 0.35rem; }
 .cc-big { font: 700 1.35rem/1.1 var(--font-mono); }
 .cc-levels { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.25rem; }
-.cc-level { text-align: center; padding: 0.3rem 0.1rem; border-radius: 6px; background: rgba(15, 23, 42, 0.55); border-top: 3px solid var(--text-dim); }
+.cc-level { text-align: center; padding: 0.3rem 0.1rem; border-radius: 6px; background: rgba(5, 8, 13, 0.55); border-top: 3px solid var(--text-dim); }
 .cc-level b { display: block; font: 700 0.95rem var(--font-mono); }
 .cc-level span { font: 600 0.5rem var(--font-mono); text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.06em; }
 .cc-infra { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 0.6rem; font-size: 0.7rem; }
@@ -75,11 +78,11 @@
 .cc-tabs__toggle { margin-left: auto; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; }
 .cc-tabpanel { flex: 1; overflow-y: auto; padding: 0.5rem 0.7rem; }
 .cc-list { display: flex; flex-direction: column; gap: 0.3rem; margin-top: 0.4rem; }
-.cc-row { display: grid; grid-template-columns: 9.5rem 6.5rem 1fr auto auto; gap: 0.6rem; align-items: center; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(15, 23, 42, 0.45); font-size: 0.72rem; }
+.cc-row { display: grid; grid-template-columns: 9.5rem 6.5rem 1fr auto auto; gap: 0.6rem; align-items: center; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(5, 8, 13, 0.45); font-size: 0.72rem; }
 .cc-row--new { animation: cc-arrive 1.2s ease-out; }
-@keyframes cc-arrive { from { background: rgba(6, 182, 212, 0.25); } to { background: rgba(15, 23, 42, 0.45); } }
+@keyframes cc-arrive { from { background: rgba(0, 217, 255, 0.25); } to { background: rgba(5, 8, 13, 0.45); } }
 .cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.4rem; }
-.cc-card { padding: 0.5rem; border-radius: 8px; background: rgba(15, 23, 42, 0.5); border: 1px solid var(--border-light); font-size: 0.72rem; }
+.cc-card { padding: 0.5rem; border-radius: 8px; background: rgba(5, 8, 13, 0.5); border: 1px solid var(--border-light); font-size: 0.72rem; }
 .cc-timeline { list-style: none; margin: 0.3rem 0 0; padding: 0; font-size: 0.68rem; color: var(--text-secondary); }
 .cc-timeline li { padding: 0.12rem 0 0.12rem 0.8rem; border-left: 1px solid var(--border); position: relative; }
 .cc-timeline li::before { content: ''; position: absolute; left: -3px; top: 0.45rem; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-cyan); }

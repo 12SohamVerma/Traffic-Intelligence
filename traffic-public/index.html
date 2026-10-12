@@ -54,7 +54,7 @@
       border: 1px solid var(--border);
     }
     .cctv-card:hover {
-      box-shadow: 0 0 15px rgba(6, 182, 212, 0.25);
+      box-shadow: 0 0 15px rgba(0, 217, 255, 0.25);
       border-color: var(--accent-cyan);
       transform: translateY(-2px);
     }
@@ -63,14 +63,14 @@
       border-color: var(--danger) !important;
     }
     @keyframes alert-flash-glow {
-      0% { box-shadow: 0 0 5px rgba(239, 68, 68, 0.3); }
-      100% { box-shadow: 0 0 20px rgba(239, 68, 68, 0.9); }
+      0% { box-shadow: 0 0 5px rgba(255, 69, 96, 0.3); }
+      100% { box-shadow: 0 0 20px rgba(255, 69, 96, 0.9); }
     }
     .tms-alert-item {
       padding: 0.5rem;
       border-bottom: 1px solid var(--border-light);
       font-size: 0.78rem;
-      background: rgba(239, 68, 68, 0.05);
+      background: rgba(255, 69, 96, 0.05);
       border-left: 3px solid var(--danger);
       margin-bottom: 0.35rem;
       border-radius: 0 4px 4px 0;
@@ -78,6 +78,7 @@
   </style>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <style>.pc-head { padding: 1.25rem 1.4rem 0; margin-bottom: 0.75rem; } .tms-platform__main > .tms-tabs { padding: 0 1.4rem; }</style>
 </head>
 <body class="tms-app tms-platform tms-bg-gradient">
   <div id="tmsNavRoot"></div>
@@ -92,6 +93,12 @@
   <div class="tms-animal-banner" id="animalBanner">⚠️ <span id="animalBannerText">Animal crossing — drive with caution</span></div>
 
   <main class="tms-main tms-main--full tms-platform__main tms-animate-in">
+    <section class="tms-pagehead pc-head">
+      <div class="tms-pagehead__title">
+        <span class="tms-pagehead__icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="2.5" width="8" height="19" rx="2"/><circle cx="12" cy="7" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="17" r="1.6"/></svg></span>
+        <div><h1>Public Control</h1><p>Lane management, priority vehicles, congestion solutions, routing and alerts.</p></div>
+      </div>
+    </section>
     <div class="tms-tabs" role="tablist">
       <button type="button" class="tms-tab tms-tab--active" data-view="dashboard" role="tab">Dashboard</button>
       <button type="button" class="tms-tab" data-view="multistop" role="tab">Multi-stop route</button>
@@ -311,7 +318,7 @@
       userMarker = L.marker([lat, lng], {
         icon: L.divIcon({
           className: 'user-marker',
-          html: '<div style="width:14px;height:14px;background:#10B981;border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>',
+          html: '<div style="width:14px;height:14px;background:#00E69A;border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>',
           iconSize: [14, 14],
           iconAnchor: [7, 7]
         })
@@ -328,7 +335,7 @@
       if (!routeLayer || !geometry || !geometry.coordinates) return;
       routeLayer.clearLayers();
       var coords = geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
-      L.polyline(coords, { color: '#10B981', weight: 5, opacity: 0.9 }).addTo(routeLayer);
+      L.polyline(coords, { color: '#00E69A', weight: 5, opacity: 0.9 }).addTo(routeLayer);
       if (map) map.fitBounds(L.latLngBounds(coords), { padding: [20, 20] });
       lastRouteGeometry = geometry;
     }
@@ -685,7 +692,7 @@
           if (!document.fullscreenElement) {
             container.requestFullscreen().then(function() {
               container.style.padding = '2rem';
-              container.style.background = '#0F172A';
+              container.style.background = '#05080D';
               container.style.overflowY = 'auto';
             }).catch(function(err) {
               console.error('Fullscreen failed:', err.message);
@@ -742,7 +749,7 @@
         var m = L.marker([p.lat, p.lng], {
           icon: L.divIcon({
             className: 'pin-marker',
-            html: '<div style="width:12px;height:12px;background:#2563EB;border:2px solid #fff;border-radius:50%;"></div>',
+            html: '<div style="width:12px;height:12px;background:#0F72D9;border:2px solid #fff;border-radius:50%;"></div>',
             iconSize: [12, 12],
             iconAnchor: [6, 6]
           })

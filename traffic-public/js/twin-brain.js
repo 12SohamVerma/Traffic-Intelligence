@@ -19,8 +19,8 @@
   var CORRIDOR_STEPS = ['DETECTED', 'ROUTING', 'PREPARING', 'SIMULATION', 'PENDING_APPROVAL', 'APPROVED', 'ACTIVE', 'COMPLETED'];
 
   function levelColor(v) {
-    if (v == null) return '#64748B';
-    return v >= 0.8 ? '#EF4444' : v >= 0.55 ? '#F97316' : v >= 0.3 ? '#F59E0B' : '#10B981';
+    if (v == null) return '#6B8299';
+    return v >= 0.8 ? '#FF4560' : v >= 0.55 ? '#F97316' : v >= 0.3 ? '#FFB020' : '#00E69A';
   }
 
   function api() { return global.TMSApi.city; }
@@ -285,7 +285,7 @@
     var c = this.city;
     if (layerId === 'events') {
       (c.events || []).forEach(function (e) {
-        var col = e.family === 'incident' ? '#EF4444' : e.family === 'hazard' ? '#F97316' : e.family === 'emergency' ? '#EC4899' : '#F59E0B';
+        var col = e.family === 'incident' ? '#FF4560' : e.family === 'hazard' ? '#F97316' : e.family === 'emergency' ? '#EC4899' : '#FFB020';
         var m = L.circleMarker([e.latitude, e.longitude], { radius: 7 + Math.min(6, (e.sources || []).length * 2), color: col, weight: 2, fillColor: col, fillOpacity: 0.35 });
         m.bindPopup('<div class="cb-pop"><strong>' + esc(e.type) + ' · ' + esc(e.severity) + '</strong>' + UI.badge(e.provenance) +
           '<div class="cb-note">' + esc((e.memberTypes || []).join(' + ')) + '<br>sources: ' + esc((e.sources || []).join(', ')) +
@@ -296,14 +296,14 @@
     } else if (layerId === 'corridors') {
       (c.corridors || []).filter(function (k) { return k.route && k.route.geometry && ['COMPLETED', 'CANCELLED', 'FAILED'].indexOf(k.state) < 0; }).forEach(function (k) {
         var line = L.polyline(k.route.geometry.coordinates.map(function (x) { return [x[1], x[0]]; }), {
-          color: k.state === 'ACTIVE' ? '#10B981' : '#22D3EE', weight: 5, opacity: 0.9, dashArray: k.state === 'ACTIVE' ? null : '6,6',
+          color: k.state === 'ACTIVE' ? '#00E69A' : '#00D9FF', weight: 5, opacity: 0.9, dashArray: k.state === 'ACTIVE' ? null : '6,6',
         });
         line.bindPopup('<div class="cb-pop"><strong>Corridor ' + esc(k.vehicleId) + '</strong><span class="cb-state cb-state--' + esc(k.state) + '">' + esc(k.state) + '</span>' +
           UI.badge('recommendation') + '<div class="cb-note">→ ' + esc(k.destination ? k.destination.name : '') + '</div>' +
           '<div class="cb-row"><button type="button" class="cb-btn cb-btn--why" data-why-corridor="' + esc(k.corridorId) + '">WHY?</button></div></div>');
         group.addLayer(line);
         (k.intersections || []).forEach(function (i) {
-          group.addLayer(L.circleMarker([i.lat, i.lng], { radius: 6, color: '#22D3EE', weight: 2, fillOpacity: 0.6 })
+          group.addLayer(L.circleMarker([i.lat, i.lng], { radius: 6, color: '#00D9FF', weight: 2, fillOpacity: 0.6 })
             .bindTooltip(esc(i.name) + ' · ETA ' + i.etaSec + ' s · pre-clear ' + (i.plan ? i.plan.holdSec + ' s (recommendation)' : '')));
         });
       });
@@ -313,7 +313,7 @@
         group.addLayer(L.marker([v.lat, v.lng], {
           icon: L.divIcon({
             className: '',
-            html: '<div style="background:' + (em ? '#EF4444' : '#3B82F6') + ';color:#fff;padding:2px 6px;border-radius:4px;font:700 10px/1.3 monospace;opacity:' + (v.stale ? 0.5 : 1) + '">' +
+            html: '<div style="background:' + (em ? '#FF4560' : '#168BFF') + ';color:#fff;padding:2px 6px;border-radius:4px;font:700 10px/1.3 monospace;opacity:' + (v.stale ? 0.5 : 1) + '">' +
               esc(v.type.toUpperCase()) + ' ' + esc(v.id) + '</div>',
             iconAnchor: [24, 10],
           }),
@@ -337,11 +337,11 @@
       }
       var td = this.transitData || { stops: [], vehicles: [] };
       td.stops.forEach(function (s) {
-        group.addLayer(L.circleMarker([s.lat, s.lng], { radius: 3, color: '#A78BFA', weight: 1, fillOpacity: 0.8 })
+        group.addLayer(L.circleMarker([s.lat, s.lng], { radius: 3, color: '#B49CFF', weight: 1, fillOpacity: 0.8 })
           .bindTooltip(esc(s.name || s.id) + (s.routes && s.routes.length ? ' — ' + esc(s.routes.map(function (r) { return r.shortName || r.id; }).slice(0, 6).join(', ')) : '') + ' (GTFS)'));
       });
       td.vehicles.forEach(function (v) {
-        group.addLayer(L.circleMarker([v.lat, v.lng], { radius: 5, color: '#8B5CF6', weight: 2, fillColor: '#8B5CF6', fillOpacity: 0.9 })
+        group.addLayer(L.circleMarker([v.lat, v.lng], { radius: 5, color: '#9B7BFF', weight: 2, fillColor: '#9B7BFF', fillOpacity: 0.9 })
           .bindTooltip(esc(v.label || v.id) + (v.routeId ? ' · route ' + esc(v.routeId) : '') + (v.timestamp ? ' · ' + esc(new Date(v.timestamp).toLocaleTimeString()) : '') + ' (GTFS-RT)'));
       });
     } else if (layerId === 'satellite') {
@@ -365,7 +365,7 @@
         if (b) group.addLayer(L.rectangle([[b.south, b.west], [b.north, b.east]], { color: '#38BDF8', weight: 1, dashArray: '4,4', fill: false })
           .bindTooltip(esc(a.label)));
         (a.hotspots || []).forEach(function (h) {
-          group.addLayer(L.circle([h.lat, h.lng], { radius: h.radiusM, color: '#F59E0B', weight: 2, fillColor: '#F59E0B', fillOpacity: 0.25 })
+          group.addLayer(L.circle([h.lat, h.lng], { radius: h.radiusM, color: '#FFB020', weight: 2, fillColor: '#FFB020', fillOpacity: 0.25 })
             .bindPopup('<div class="cb-pop"><strong>Satellite hotspot</strong>' + UI.badge('satellite') +
               '<div class="cb-note">' + h.vehicleCount + ' vehicles · ' + h.densityPerKm2 + ' / km² · detector confidence ' + Math.round(h.confidence * 100) + '%<br>' +
               esc(a.label) + ' · ' + esc(a.model) +
@@ -775,7 +775,7 @@
     if (act.type === 'fly_to' && act.lat != null) {
       this.map.flyTo([act.lat, act.lng], 17, { duration: 1.2 });
       this.voiceHighlightGroup.clearLayers();
-      this.voiceHighlightGroup.addLayer(L.circleMarker([act.lat, act.lng], { radius: 12, color: '#22D3EE', weight: 3, fillOpacity: 0.25, className: 'cb-pulse-marker' }));
+      this.voiceHighlightGroup.addLayer(L.circleMarker([act.lat, act.lng], { radius: 12, color: '#00D9FF', weight: 3, fillOpacity: 0.25, className: 'cb-pulse-marker' }));
       if (act.entity === 'camera') this.focusEntity('camera', act.id);
       return;
     }
@@ -783,7 +783,7 @@
     if (data.plan && data.plan.selected && data.plan.selected.geometry) {
       this.navRouteGroup.clearLayers();
       var g = data.plan.selected.geometry.coordinates.map(function (x) { return [x[1], x[0]]; });
-      var line = L.polyline(g, { color: '#22D3EE', weight: 6, opacity: 0.9 });
+      var line = L.polyline(g, { color: '#00D9FF', weight: 6, opacity: 0.9 });
       this.navRouteGroup.addLayer(line);
       this.map.fitBounds(line.getBounds(), { padding: [40, 40] });
       global.TMSWhy.show(global.TMSWhy.fromRoutePlan(data.plan));

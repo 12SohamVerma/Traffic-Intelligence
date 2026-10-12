@@ -9,15 +9,39 @@
   <link rel="stylesheet" href="/public/css/animations.css">
   <link rel="stylesheet" href="/public/css/pages.css">
   <link rel="stylesheet" href="/public/css/command-center.css">
+  <style>
+    .lg-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+    .lg-tools .tms-input { width: 220px; padding: 0.4rem 0.6rem; font-size: 0.76rem; }
+    .lg-tools select { padding: 0.4rem 0.5rem; font-size: 0.76rem; }
+    .lg-count { font: 500 0.7rem var(--font-mono); color: var(--text-muted); }
+    .lg-term {
+      max-height: 440px; overflow: auto; padding: 0.6rem 0.75rem;
+      background: #03060A; border: 1px solid var(--border); border-radius: var(--radius-sm);
+      font: 400 0.74rem/1.65 var(--font-mono); color: #C9D6E3;
+      box-shadow: inset 0 1px 0 rgba(0, 217, 255, 0.05);
+    }
+    .lg-term--errors { max-height: 260px; }
+    .lg-line { display: grid; grid-template-columns: 7.2rem 3.6rem 7rem 1fr; gap: 0.75rem; white-space: nowrap; }
+    .lg-line:hover { background: rgba(0, 217, 255, 0.05); }
+    .lg-line span:last-child { white-space: pre-wrap; word-break: break-word; }
+    .lg-t { color: var(--text-muted); }
+    .lg-src { color: var(--accent-blue); overflow: hidden; text-overflow: ellipsis; }
+    .lg-lv { font-weight: 600; text-transform: uppercase; }
+    .lg-lv--info { color: var(--primary); } .lg-lv--debug { color: var(--text-muted); }
+    .lg-lv--warn, .lg-lv--warning { color: var(--warning); } .lg-lv--error, .lg-lv--fatal { color: var(--danger); }
+    @media (max-width: 760px) { .lg-line { grid-template-columns: 5.6rem 3.2rem 1fr; } .lg-src { display: none; } .lg-tools .tms-input { width: 100%; } }
+  </style>
 </head>
 <body class="tms-app tms-platform tms-bg-gradient">
   <div id="tmsNavRoot"></div>
   <div id="tmsObsRoot"></div>
   <main class="tms-main tms-animate-in">
-    <div class="tms-page-header">
-      <h1 class="tms-page-title">Observability &amp; Logs</h1>
-      <p class="tms-page-desc">Service health, API monitoring, agent status, error tracking, and event stream.</p>
-    </div>
+    <section class="tms-pagehead">
+      <div class="tms-pagehead__title">
+        <span class="tms-pagehead__icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg></span>
+        <div><h1>Observability &amp; Logs</h1><p>Service health, agent status, event stream and error tracking.</p></div>
+      </div>
+    </section>
 
     <div class="tms-grid tms-grid--auto" style="margin-bottom:1.25rem;">
       <div class="tms-glass-card tms-stat-card"><span class="tms-stat-label">Platform</span><span class="tms-stat-value" id="monPlatform">—</span></div>
@@ -36,12 +60,20 @@
         <div id="monAgentHealth"><div class="tms-empty-state">No live data available</div></div>
       </div>
       <div class="tms-card" style="grid-column:1/-1;">
-        <h3>Event Stream</h3>
-        <div id="logsStream"><div class="tms-empty-state">No live data available</div></div>
+        <div class="tms-card-head">
+          <h2>Event Stream</h2>
+          <div class="lg-tools">
+            <input id="lgSearch" class="tms-input" type="search" placeholder="Filter messages…" aria-label="Filter log messages">
+            <select id="lgLevel" aria-label="Severity"><option value="">All levels</option><option value="error">Error</option><option value="warn">Warning</option><option value="info">Info</option><option value="debug">Debug</option></select>
+            <select id="lgSource" aria-label="Source"><option value="">All sources</option></select>
+            <span class="lg-count" id="lgCount"></span>
+          </div>
+        </div>
+        <div class="lg-term" id="logsStream" role="log" aria-live="polite"><div class="tms-empty-state">No live data available</div></div>
       </div>
       <div class="tms-card" style="grid-column:1/-1;">
-        <h3>Error Tracking</h3>
-        <div id="errorStream"><div class="tms-empty-state">No errors recorded</div></div>
+        <div class="tms-card-head"><h2>Error Tracking</h2></div>
+        <div class="lg-term lg-term--errors" id="errorStream"><div class="tms-empty-state">No errors recorded</div></div>
       </div>
     </div>
   </main>

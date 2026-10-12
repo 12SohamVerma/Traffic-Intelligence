@@ -17,9 +17,12 @@
     .cs-status { font: 700 0.6rem var(--font-mono); letter-spacing: 0.08em; }
     .cs-status--LIVE { color: var(--success); } .cs-status--REPLAY { color: var(--accent-cyan); }
     .cs-status--OFFLINE { color: var(--danger); } .cs-status--UNKNOWN { color: var(--text-muted); }
-    .cs-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin-top: 0.6rem; }
+    .cs-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem; margin-top: 0.6rem; }
+    .cs-form input:not([type=checkbox]), .cs-form select { width: 100%; min-width: 0; box-sizing: border-box; }
+    .cs-form .cb-row { flex-wrap: wrap; }
+    .cs-col { min-width: 0; }
     .cs-form label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.66rem; color: var(--text-secondary); }
-    .cs-form input, .cs-form select, .cs-tools select, .cs-tools input { background: rgba(15,23,42,.85); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.35rem; font: 500 0.74rem var(--font-sans); }
+    .cs-form input, .cs-form select, .cs-tools select, .cs-tools input { background: rgba(5, 8, 13, .85); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.35rem; font: 500 0.74rem var(--font-sans); }
     .cs-form .wide { grid-column: 1 / -1; }
     .cs-canvas-wrap { position: relative; width: min(100%, 640px); aspect-ratio: 1; background: #05080d; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
     .cs-canvas-wrap img, .cs-canvas-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -32,7 +35,7 @@
     @media (max-width: 1000px) { .cs, .cs-grid { grid-template-columns: 1fr; height: auto; } }
   </style>
 </head>
-<body>
+<body class="tms-app">
   <div id="tmsNavRoot"></div>
   <main class="cs">
     <section class="cs-col cb-hud" aria-label="Camera registry">

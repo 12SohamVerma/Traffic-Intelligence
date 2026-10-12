@@ -24,7 +24,7 @@
             '<span class="tms-badge badge-yolo" style="font-size:0.65rem; display:none;">YOLO ACTIVE</span>' +
           '</div>' +
         '</div>' +
-        '<div class="feed" style="position:relative; aspect-ratio:16/10; background:#0f172a; border-radius:var(--radius-sm); overflow:hidden; border:1px solid var(--border);">' +
+        '<div class="feed" style="position:relative; aspect-ratio:16/10; background:#05080d; border-radius:var(--radius-sm); overflow:hidden; border:1px solid var(--border);">' +
           '<span class="live-badge tms-badge" data-city-datastate-camera="' + cam.id + '" style="position:absolute; top:8px; left:8px; z-index:5;">…</span>' +
           '<img id="' + feedId + '" alt="' + cam.name + '" style="width:100%; height:100%; object-fit:cover;" />' +
         '</div>' +
