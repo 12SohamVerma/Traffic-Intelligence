@@ -283,6 +283,8 @@ app.post('/api/login', async (req, res) => {
       httpOnly: true,
       maxAge: 24 * 60 * 60 * 1000,
       sameSite: 'lax',
+      // HTTPS-only cookie behind a TLS-terminating host (e.g. Render); off for plain-HTTP local/compose runs
+      secure: process.env.COOKIE_SECURE === 'true',
       path: '/'
     });
 
