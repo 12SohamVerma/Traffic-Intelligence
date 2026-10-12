@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI Command Center — Traffic AI Platform</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="/public/css/theme.css">
   <link rel="stylesheet" href="/public/css/layout.css">
   <link rel="stylesheet" href="/public/css/animations.css">
@@ -23,7 +24,7 @@
       padding: 0;
       margin: 0;
     }
-    #globeContainer { width: 100%; height: 100%; }
+    #globeContainer { position: absolute; inset: 0; width: auto; height: auto; z-index: 0; }
     .tms-globe-controls {
       position: absolute;
       top: 0.75rem;
@@ -182,7 +183,7 @@
     <section class="tms-globe-wrap tms-animate-scale">
       <div id="globeLoading" class="tms-globe-loading">
         <div class="tms-spinner"></div>
-        <span>Loading Globe...</span>
+        <span>Loading map…</span>
       </div>
       <div id="globeContainer"></div>
       <div class="tms-globe-controls">
@@ -306,12 +307,13 @@
   <script src="/public/js/auth.js"></script>
   <script src="/public/js/nav.js"></script>
   <script src="/public/js/observability-widget.js"></script>
-  <!-- Phase 2 — lazy globe loaded by globe-command.js -->
+  <!-- Command map: Leaflet.js (globe-command.js keeps the TMSGlobe API) -->
   <script src="/public/js/charts.js"></script>
   <script src="/public/js/s2-spatial.js"></script>
   <script src="/public/js/spatial-intelligence.js"></script>
   <script src="/public/js/routing-service.js"></script>
   <script src="/public/js/voice-operations.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="/public/js/globe-command.js"></script>
 
   <script>
@@ -644,9 +646,9 @@
       }).catch(function (err) {
         hideGlobeLoading();
         document.getElementById('globeContainer').innerHTML =
-          '<div class="tms-empty-state tms-empty-state--center" style="color:#91A4BB;padding:2rem;">Globe unavailable: ' +
+          '<div class="tms-empty-state tms-empty-state--center" style="color:#91A4BB;padding:2rem;">Map unavailable: ' +
           escapeHtml(err.message || 'load failed') + '</div>';
-        setGlobeStatus('Globe failed to load');
+        setGlobeStatus('Map failed to load');
       });
 
       refreshCombined();
