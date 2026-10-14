@@ -108,6 +108,8 @@ class CityBrain {
       serviceToken: process.env.AI_SERVICE_TOKEN || null,
       intervalMs: Number(process.env.CITY_OBSERVE_INTERVAL_MS) || 5000,
       animalScan: process.env.CITY_ANIMAL_SCAN !== 'off',
+      // Pay-per-request AI hosting (e.g. AWS Lambda): skip inference while no browser is connected
+      isActive: () => process.env.CITY_OBSERVE_ONLY_WITH_VIEWERS !== 'on' || !this.io || this.io.engine.clientsCount > 0,
       onObservation: (obs) => this.ingestObservation(obs),
       onError: (camId, err) => this.world.noteFeed(camId, { lastError: err.message }),
     });

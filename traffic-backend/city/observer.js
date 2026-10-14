@@ -13,7 +13,7 @@ const axios = require('axios');
 const FormData = require('form-data');
 
 class Observer {
-  constructor({ registry, pythonBase, replayDir, onObservation, onError, intervalMs, animalScan, serviceToken }) {
+  constructor({ registry, pythonBase, replayDir, onObservation, onError, intervalMs, animalScan, serviceToken, isActive }) {
     this.registry = registry;
     this.pythonBase = pythonBase;
     this.replayDir = replayDir;
@@ -22,6 +22,7 @@ class Observer {
     this.intervalMs = intervalMs || 5000;
     this.animalScan = animalScan !== false;
     this.serviceToken = serviceToken || null;
+    this.isActive = isActive || (() => true);
     this.cursor = 0;
     this.frameIdx = {};
     this.videoPos = {};
@@ -106,7 +107,7 @@ class Observer {
   }
 
   async tick() {
-    if (this.busy || !this.cameras.length) return;
+    if (this.busy || !this.cameras.length || !this.isActive()) return;
     const cam = this._nextCamera();
     if (!cam) return;
     this.busy = true;

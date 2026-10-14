@@ -1,9 +1,10 @@
-# Render Blueprint — Traffic Intelligence (free plan, web app only)
+# Render Blueprint — Traffic Intelligence (free plan)
 #
-# Deploys the Node backend + UI from the production Dockerfile. The Flask YOLO service is NOT deployed
-# (it needs ~2 GB RAM and the model weights, which are not in git), so detection is offline and camera
-# data honestly shows "No live data available". Routing, weather, simulation, signal plans, corridors,
-# decision memory and all pages work.
+# Deploys the Node backend + UI from the production Dockerfile. The Flask YOLO service needs ~3 GB RAM and
+# the model weights (not in git), so it runs separately as a container on AWS Lambda (billed per request,
+# nothing while idle) behind a Lambda Function URL; Node calls it over HTTPS with the shared
+# X-Service-Token secret. Camera feeds rotate through the small sample set in traffic-backend/sample-feeds,
+# and the observer only sends frames to the AI while a browser is connected.
 #
 # Free-plan limits: the service sleeps after ~15 min idle (first request wakes it, ~1 min) and SQLite lives
 # on the container filesystem, so users/events/memory reset on every deploy or restart. The bootstrap admin
@@ -13,6 +14,8 @@ services:
     name: traffic-intelligence
     runtime: docker
     plan: free
+    # Closest Render region to the AI service in AWS ap-southeast-2 (Sydney)
+    region: singapore
     branch: ui-redesign
     dockerfilePath: ./Dockerfile
     dockerContext: .
@@ -32,9 +35,24 @@ services:
         value: "1"
       - key: COOKIE_SECURE
         value: "true"
-      # No YOLO service on this plan: don't poll a non-existent AI backend
-      - key: CITY_OBSERVER
-        value: "off"
+      # YOLO service on AWS Lambda (Function URL)
+      - key: PYTHON_AI_DETECT_URL
+        value: https://wwg4cyfjl3fvvmxqwz6po5vjta0xleny.lambda-url.ap-southeast-2.on.aws/detect
+      # Same secret as the Lambda's AI_SERVICE_TOKEN; Render asks for it when the Blueprint is created
+      - key: AI_SERVICE_TOKEN
+        sync: false
+      # Pay-per-request AI: only run camera inference while someone has the site open
+      - key: CITY_OBSERVE_ONLY_WITH_VIEWERS
+        value: "on"
+      # One camera every 15 s (a CCTV + animal-scan pair takes ~13 s of Lambda CPU time)
+      - key: CITY_OBSERVE_INTERVAL_MS
+        value: "15000"
+      - key: CCTV_DIR
+        value: /app/traffic-backend/sample-feeds/cctv
+      - key: LANE_DIR
+        value: /app/traffic-backend/sample-feeds/lane
+      - key: SATELLITE_DIR
+        value: /app/traffic-backend/sample-feeds/satellite
       - key: LLM_PROVIDER
         value: template
       - key: WEATHER_PROVIDER
