@@ -41,6 +41,10 @@ services:
       # Same secret as the Lambda's AI_SERVICE_TOKEN; Render asks for it when the Blueprint is created
       - key: AI_SERVICE_TOKEN
         sync: false
+      # AI switched off (Lambda throttled to 0): don't send camera frames for inference.
+      # To re-enable: delete this entry and run `aws lambda delete-function-concurrency --function-name traffic-ai`.
+      - key: CITY_OBSERVER
+        value: "off"
       # Pay-per-request AI: only run camera inference while someone has the site open
       - key: CITY_OBSERVE_ONLY_WITH_VIEWERS
         value: "on"
