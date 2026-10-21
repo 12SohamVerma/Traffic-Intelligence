@@ -41,6 +41,9 @@ services:
       # Same secret as the Lambda's AI_SERVICE_TOKEN; Render asks for it when the Blueprint is created
       - key: AI_SERVICE_TOKEN
         sync: false
+      # Camera inference on. Set explicitly: deleting a key here doesn't remove it from the Render service.
+      - key: CITY_OBSERVER
+        value: "on"
       # Pay-per-request AI: only run camera inference while someone has the site open
       - key: CITY_OBSERVE_ONLY_WITH_VIEWERS
         value: "on"
